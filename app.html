@@ -180,9 +180,9 @@ input,select,textarea{
 }
 input.mono{font-family:'JetBrains Mono',monospace;font-weight:600;font-size:18px;}
 /* An empty date box keeps its full size (Nov 2): a phone shrinks one with no date */
-input[type=date]:not([style*="opacity:0"]):not([style*="width:0"]){min-height:42px;min-width:160px;}
+input[type=date]:not([style*="opacity:0"]):not([style^="width:0"]):not([style*=";width:0"]):not([style*=" width:0"]){min-height:42px;min-width:160px;}
 @media (pointer:coarse){
-  input[type=date]:not([style*="opacity:0"]):not([style*="width:0"]){-webkit-appearance:none;appearance:none;display:block;line-height:22px;}
+  input[type=date]:not([style*="opacity:0"]):not([style^="width:0"]):not([style*=";width:0"]):not([style*=" width:0"]){-webkit-appearance:none;appearance:none;display:block;line-height:22px;}
   input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:22px;}
 }
 input:focus,select:focus,textarea:focus{
@@ -2606,7 +2606,14 @@ function openRepairsWindow(type, onDone){
       bin.setAttribute('aria-label', 'Delete ' + it.name);
       bin.style.cssText = 'flex-shrink:0;';   // the shared bin button look comes from the page styles
       bin.innerHTML = REPAIR_BIN_SVG;
-      bin.addEventListener('click', ()=>{ work.splice(idx, 1); draw(); });
+      bin.addEventListener('click', async ()=>{
+        // Asks first (Nov 20): the item and its photos go for good
+        const nm = String(it.name || '').trim();
+        const ok = await confirmDialog('Delete ' + (nm ? '\u201c' + nm.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '\u201d' : 'this item') + '? Its photos are deleted too.', 'Delete');
+        if(!ok) return;
+        const at = work.indexOf(it);
+        if(at !== -1){ work.splice(at, 1); draw(); }
+      });
       row.appendChild(bin);
       card.appendChild(row);
       // Include it in the email to the customer (Nov 10)
@@ -5111,7 +5118,7 @@ const SYNC_WORK_SENDABLE = ['task', 'reschedule', 'work_order', 'filter_clean', 
 // doneDurationMs: how long the job took (Oct 10, snippet 32)
 // doneExtraWork: the extra work ticked off on a filter clean or pool drain (Oct 14, snippet 33)
 const SYNC_FILTER_CLEAN_FIELDS = ['status', 'doneAt', 'doneBy', 'doneNotes', 'donePhoto', 'doneVideo', 'donePhotoMore', 'doneVideoMore', 'doneReplacements', 'doneDurationMs', 'doneExtraWork'];
-const SYNC_TASK_FIELDS = ['done', 'doneAt', 'doneBy', 'doneNotes', 'doneVideo', 'doneVideoMore', 'doneDurationMs', 'doneExtraWork'];
+const SYNC_TASK_FIELDS = ['done', 'doneAt', 'doneBy', 'doneNotes', 'donePhoto', 'donePhotoMore', 'doneVideo', 'doneVideoMore', 'doneDurationMs', 'doneExtraWork'];
 const SYNC_WORK_ORDER_FIELDS = ['status', 'doneAt', 'doneBy', 'doneNotes', 'donePhoto', 'doneVideo', 'donePhotoMore', 'doneVideoMore', 'doneReplacements', 'doneDurationMs', 'doneExtraWork'];
 
 // A work order submitted before its photo and video went to the office (Oct 3)
@@ -5131,6 +5138,25 @@ function workOrderMediaFromSubmissions(){
   if(changed) lsSet('scheduledWorkOrders', jobs);
 }
 
+// A task or Clean & refill submitted before its photos went on the task (Nov 30) kept them only in
+// this phone's submissions: hang them on the finished task now, so they go with the next sync
+function taskMediaFromSubmissions(){
+  const subs = (lsGet('jobSubmissions') || []).filter(x => x && x.kind === 'task' && x.sourceId && (isPhotoRef(x.photo) || (x.photoMore || []).some(isPhotoRef)));
+  if(!subs.length) return;
+  const all = lsGet('tasks') || [];
+  let changed = false;
+  all.forEach(t=>{
+    if(!t || !t.done || isPhotoRef(t.donePhoto)) return;
+    const refs = [];
+    subs.filter(x => String(x.sourceId) === String(t.id)).forEach(x => [x.photo].concat(x.photoMore || []).forEach(r => { if(isPhotoRef(r) && refs.indexOf(r) === -1) refs.push(r); }));
+    if(!refs.length) return;
+    t.donePhoto = refs[0];
+    if(refs.length > 1) t.donePhotoMore = refs.slice(1);
+    changed = true;
+  });
+  if(changed) lsSet('tasks', all);
+}
+
 function syncWorkLocal(){
   const out = {};
   SYNC_WORK_LISTS.forEach(([key, kind])=>{
@@ -5145,6 +5171,7 @@ function syncWorkLocal(){
 // Notice what was ticked off or moved on this phone
 function syncScanWork(state, now){
   try{ workOrderMediaFromSubmissions(); }catch(e){}
+  try{ taskMediaFromSubmissions(); }catch(e){}
   try{ sendJobEmails(); }catch(e){}
   try{ sendHeldReportEmails(); }catch(e){}       // held service reports (Oct 3)
   const wk = state.work;
@@ -8555,11 +8582,12 @@ function captureFromCamera(maxDim, quality){
 
     const overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;z-index:500;background:#000;'
-      + 'display:flex;flex-direction:column;';
+      + 'display:flex;flex-direction:column;touch-action:none;';
     overlay.innerHTML = `
-      <div style="flex:1;min-height:0;position:relative;display:flex;">
+      <div style="flex:1;min-height:0;position:relative;display:flex;overflow:hidden;">
       <video id="camPreview" autoplay playsinline muted
         style="flex:1;width:100%;min-height:0;object-fit:contain;background:#000;"></video>
+      <div id="camZoomLbl" style="display:none;position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:14px;background:rgba(0,0,0,0.55);color:#fff;font-size:14px;font-weight:600;pointer-events:none;"></div>
       ${CAM_FLIP_HTML}</div>
       <div style="flex:0 0 auto;padding:18px 20px calc(18px + env(safe-area-inset-bottom));
                   display:flex;align-items:center;justify-content:space-between;gap:16px;background:#000;">
@@ -8673,7 +8701,53 @@ function captureFromCamera(maxDim, quality){
           await track.applyConstraints({advanced: [{zoom: caps.zoom.min}]});
         }
       }catch(e){ /* not supported — the default view is what we get */ }
+      finally{ readZoomRange(track); }
     }
+
+    // Pinch to zoom the camera itself (Nov 20), not the page. The camera's own zoom is used
+    // where the phone offers it; otherwise the picture is enlarged and cropped to match.
+    let zoomF = 1, hwRange = null, zoomTrack = null, zoomBusy = false, zoomWant = null;
+    const zoomLbl = overlay.querySelector('#camZoomLbl');
+    function readZoomRange(track){
+      hwRange = null; zoomTrack = track || null;
+      try{
+        const c = track && track.getCapabilities ? track.getCapabilities() : null;
+        if(c && c.zoom && typeof c.zoom.max === 'number' && typeof c.zoom.min === 'number' && c.zoom.max > c.zoom.min) hwRange = {min: c.zoom.min, max: c.zoom.max};
+      }catch(e){ hwRange = null; }
+      zoomF = 1; video.style.transform = ''; zoomLbl.style.display = 'none';
+    }
+    async function pushHwZoom(){
+      if(zoomBusy || zoomWant === null || !zoomTrack) return;
+      zoomBusy = true;
+      const want = zoomWant; zoomWant = null;
+      try{ await zoomTrack.applyConstraints({advanced: [{zoom: want}]}); }catch(e){}
+      zoomBusy = false;
+      if(zoomWant !== null) pushHwZoom();
+    }
+    function setZoom(f){
+      const top = hwRange ? Math.min(8, hwRange.max / hwRange.min) : 4;
+      zoomF = Math.max(1, Math.min(top, f));
+      if(hwRange){ zoomWant = hwRange.min * zoomF; pushHwZoom(); }
+      else video.style.transform = zoomF > 1 ? 'scale(' + zoomF + ')' : '';
+      zoomLbl.textContent = (Math.round(zoomF * 10) / 10) + '\u00d7';
+      zoomLbl.style.display = zoomF > 1.04 ? 'block' : 'none';
+    }
+    let pinch = null;
+    const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    overlay.addEventListener('touchstart', e=>{
+      if(e.touches.length === 2) pinch = {d: dist(e.touches), f: zoomF};
+    }, {passive: true});
+    overlay.addEventListener('touchmove', e=>{
+      if(e.touches.length >= 2){
+        e.preventDefault();   // never the page's own zoom
+        if(!pinch) pinch = {d: dist(e.touches), f: zoomF};
+        if(pinch.d > 0) setZoom(pinch.f * dist(e.touches) / pinch.d);
+      }
+    }, {passive: false});
+    const pinchEnd = e=>{ if(!e.touches || e.touches.length < 2) pinch = null; };
+    overlay.addEventListener('touchend', pinchEnd, {passive: true});
+    overlay.addEventListener('touchcancel', pinchEnd, {passive: true});
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => overlay.addEventListener(n, e => e.preventDefault()));
 
     async function open(flipping){
       try{
@@ -8777,12 +8851,16 @@ function captureFromCamera(maxDim, quality){
       canvas.width = turn ? h : w;
       canvas.height = turn ? w : h;
       const ctx = canvas.getContext('2d');
+      // Zoomed in by enlarging (no camera zoom on this phone): the middle part is what was seen
+      const dz = (!hwRange && zoomF > 1) ? zoomF : 1;
+      const sw = video.videoWidth / dz, sh = video.videoHeight / dz;
+      const sx = (video.videoWidth - sw) / 2, sy = (video.videoHeight - sh) / 2;
       if(turn){
         ctx.translate(canvas.width / 2, canvas.height / 2);
         ctx.rotate(turn * Math.PI / 180);
-        ctx.drawImage(video, -w / 2, -h / 2, w, h);
+        ctx.drawImage(video, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
       } else {
-        ctx.drawImage(video, 0, 0, w, h);
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
       }
       const data = canvas.toDataURL('image/jpeg', quality);
       stop();
@@ -10059,7 +10137,7 @@ function techRouteJobRow(job, iso, onReorder){
 // as a stop's, a new date and/or another technician. The change goes to the
 // office's record, so the website and the technician's phone follow it.
 function openJobRescheduleModal(job){
-  const label = jobKindLabel(job.kind).toLowerCase();
+  const label = jobKindLabel(shownJobKind(job)).toLowerCase();
   const customer = job.customerId ? customers.find(c => String(c.id) === String(job.customerId)) : null;
   const overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
@@ -10104,7 +10182,7 @@ function openJobRescheduleModal(job){
     close();
     renderTechRoute();
     const when = toISO ? new Date(toISO + 'T12:00:00').toLocaleDateString(undefined, {weekday:'long', month:'short', day:'numeric'}) : '';
-    showToast(jobKindLabel(job.kind) + ' moved' + (when ? ' to ' + when : '') + (tech ? ' with ' + techNameFor(tech) : ''));
+    showToast(jobKindLabel(shownJobKind(job)) + ' moved' + (when ? ' to ' + when : '') + (tech ? ' with ' + techNameFor(tech) : ''));
   });
   document.body.appendChild(overlay);
 }
@@ -11356,7 +11434,7 @@ function renderRouteTasks(){
         lsSet('tasks', all);
       }
       renderRouteTasks();
-      showToast('Task done');
+      showToast(isRefillJob(t) ? 'Clean & refill done' : 'Task done');
     });
     row.appendChild(btn);
 
@@ -11378,30 +11456,40 @@ function renderRouteTasks(){
 // empty means everyone's. A job submitted on this phone leaves the route.
 function jobSubmissions(){ return lsGet('jobSubmissions') || []; }
 function jobSubmitted(key){ return jobSubmissions().some(s => s.key === key); }
+// Whether a job's report goes to the customer when it's submitted (Nov 30). Starts from what was chosen
+// when the job was made; the admin's tick on the report page then replaces it.
+function jobEmailStart(kind, rec, customerId){
+  rec = rec || {};
+  const c = customerId ? (customers || []).find(x => x && String(x.id) === String(customerId)) : null;
+  if(kind === 'work order' || kind === 'filter clean') return rec.emailCustomer !== false;
+  if(kind === 'pool drain') return rec.emailCustomer !== undefined ? rec.emailCustomer !== false : !(c && c.drainEmailCustomer === false);
+  if(rec.emailCustomer !== undefined) return rec.emailCustomer === true;
+  return isRefillJob(rec) ? !(c && c.drainEmailCustomer === false) : false;
+}
 function routeJobsFor(customerId, dayISO, techId){
   const mine = x => !techId || String(x.technicianId) === String(techId);
   const tasks = (lsGet('tasks') || [])
     .filter(t => !t.done && !t.held && t.date === dayISO && mine(t))   // not one held off the app (Oct 19)
     .filter(t => (t.customerIds || []).indexOf(customerId) !== -1 || t.customerId === customerId)
     .map(t => ({key: 'task:' + t.id + ':' + customerId, kind: 'task', id: t.id, placeAfter: t.placeAfter,
-                title: t.title || 'Task', details: t.details || '', extraWork: t.extraWork || [], photoRequired: !!t.photoRequired, videoRequired: !!t.videoRequired}));
+                title: t.title || 'Task', details: t.details || '', extraWork: t.extraWork || [], photoRequired: !!t.photoRequired, videoRequired: !!t.videoRequired, emailCustomer: jobEmailStart('task', t, customerId)}));
   const orders = (lsGet('scheduledWorkOrders') || [])
     .filter(j => j.status === 'scheduled' && !j.held && j.date === dayISO && j.customerId === customerId && mine(j))
     .map(j => ({key: 'work order:' + j.id, kind: 'work order', id: j.id, lineItems: j.lineItems || [], placeAfter: j.placeAfter,
-                title: j.title || 'Work order', details: j.notes || '', extraWork: j.extraWork || [], photoRequired: !!j.photoRequired, videoRequired: !!j.videoRequired}));
+                title: j.title || 'Work order', details: j.notes || '', extraWork: j.extraWork || [], photoRequired: !!j.photoRequired, videoRequired: !!j.videoRequired, emailCustomer: jobEmailStart('work order', j, customerId)}));
   // Filter cleans are jobs too, done on the job screen (Oct 3)
   const cleans = (lsGet('scheduledFilterCleans') || [])
     .filter(s => s && s.status === 'scheduled' && s.date === dayISO && s.customerId === customerId && mine(s) && !fcPausedHere(s))
     .map(s => ({key: 'filter clean:' + s.id, kind: 'filter clean', id: s.id, placeAfter: s.placeAfter,
                 // Only when the group's Photo required was ticked (Oct 3)
-                title: fcTitle(s), filterLabel: s.filterLabel, details: '', photoRequired: s.photoRequired === true, videoRequired: false,
+                title: fcTitle(s), filterLabel: s.filterLabel, details: '', photoRequired: s.photoRequired === true, videoRequired: false, emailCustomer: jobEmailStart('filter clean', s, customerId),
                 // Extra work the office added on the calendar's day window (Oct 13)
                 lineItems: Array.isArray(s.lineItems) ? s.lineItems : []}));
   // Pool drains, sent from the website's Pool drains page (Oct 10)
   const drains = (lsGet('scheduledPoolDrains') || [])
     .filter(s => s && s.status === 'scheduled' && s.date === dayISO && s.customerId === customerId && mine(s))
     .map(s => ({key: 'pool drain:' + s.id, kind: 'pool drain', id: s.id, placeAfter: s.placeAfter,
-                title: drainTitle(s), details: s.notes || '', photoRequired: s.photoRequired === true, videoRequired: false,
+                title: drainTitle(s), details: s.notes || '', photoRequired: s.photoRequired === true, videoRequired: false, emailCustomer: jobEmailStart('pool drain', s, customerId),
                 // Extra work the office added on the drain calendar, ticked off like a work order's items (Oct 13)
                 lineItems: Array.isArray(s.lineItems) ? s.lineItems : []}));
   return orders.concat(cleans).concat(drains).concat(tasks).filter(j => !jobSubmitted(j.key));
@@ -11484,7 +11572,7 @@ function filterStylesOf(customer){
 }
 // A filter clean's name, with the filter when the customer has more than one (Nov 16)
 function fcTitle(f){ return 'Filter clean' + (f && f.filterLabel ? ' \u2013 ' + f.filterLabel : ''); }
-function isRefillJob(t){ return !!(t && (t.refillOf || /^clean\s*&\s*refill$/i.test(String(t.title || '').trim()))); }
+function isRefillJob(t){ return !!(t && (t.refillOf || /^clean\s*(?:&amp;|&|and)\s*refill\b/i.test(String(t.title || '').trim()))); }
 function shownJobKind(job){
   if(job && job.kind === 'task' && isRefillJob(job)) return 'clean refill';
   return job && job.kind === 'work order' && woIsFilterClean(job.lineItems) ? 'filter clean' : (job && job.kind);
@@ -11540,7 +11628,7 @@ function routeLooseTasks(dayISO, techId){
   return (lsGet('tasks') || [])
     .filter(t => t && !t.done && !t.held && t.date === dayISO && mine(t) && !(t.customerIds || []).length && !t.customerId)
     .map(t => ({key: 'task:' + t.id + ':none', kind: 'task', id: t.id, title: t.title || 'Task', placeAfter: t.placeAfter,
-                details: t.details || '', extraWork: t.extraWork || [], photoRequired: !!t.photoRequired, videoRequired: !!t.videoRequired}))
+                details: t.details || '', extraWork: t.extraWork || [], photoRequired: !!t.photoRequired, videoRequired: !!t.videoRequired, emailCustomer: jobEmailStart('task', t, null)}))
     .filter(j => !jobSubmitted(j.key));
 }
 
@@ -12004,7 +12092,7 @@ function techVersion_appendRouteJobRows(container, customer, jobs, dayISO, canRe
 
 // Share on a job (Oct 25): what the job is and where, like Share on a customer
 function jobShareText(customer, job){
-  const lines = [jobKindLabel(job.kind) + ': ' + (job.title || '')];
+  const lines = [jobKindLabel(shownJobKind(job)) + ': ' + (job.title || '')];
   if(job.details) lines.push(job.details);
   if(customer){
     lines.push('');
@@ -12020,7 +12108,7 @@ function jobShareText(customer, job){
 async function shareRouteJob(customer, job){
   const text = jobShareText(customer, job);
   if(navigator.share){
-    try{ await navigator.share({title: jobKindLabel(job.kind) + ' – ' + (job.title || ''), text: text}); }catch(e){}
+    try{ await navigator.share({title: jobKindLabel(shownJobKind(job)) + ' – ' + (job.title || ''), text: text}); }catch(e){}
     return;
   }
   // No share list (a computer): copy instead
@@ -12212,7 +12300,7 @@ function openJobPage(customer, job){
   head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;';
   const h = document.createElement('h2');
   h.style.cssText = 'margin:0;min-width:0;';
-  h.textContent = job.kind === 'pool drain' ? (job.title || 'Pool drain') : job.kind === 'filter clean' ? fcTitle(job) : jobKindLabel(job.kind);
+  h.textContent = job.kind === 'pool drain' ? (job.title || 'Pool drain') : job.kind === 'filter clean' ? fcTitle(job) : jobKindLabel(shownJobKind(job));
   if(job.correcting) h.textContent = 'Corrections \u2013 ' + (job.title || h.textContent);
   const back = document.createElement('button');
   back.className = 'btn btn-ghost';
@@ -12314,7 +12402,7 @@ function openJobPage(customer, job){
         who.appendChild(line);
       });
     } else {
-      who.textContent = job.title || jobKindLabel(job.kind);
+      who.textContent = job.title || jobKindLabel(shownJobKind(job));
     }
   }
   // Before draining (Nov 1): the autofill valve and the pump off, both ticked
@@ -12576,11 +12664,26 @@ function openJobPage(customer, job){
   card.appendChild(notes);
   if(repRow) card.appendChild(repRow);
 
+  // Send the report to the customer (Nov 30): the admin app only, on every kind of job. It starts as
+  // chosen when the job was made, and what is ticked here is what happens.
+  let sendBox = null;
+  if(customer && !job.correcting && isAdminUser()){
+    const sendRow = document.createElement('label');
+    sendRow.style.cssText = 'display:flex;align-items:center;gap:9px;margin:0 0 14px;font-size:13.5px;font-weight:600;color:var(--ink);cursor:pointer;text-transform:none;letter-spacing:0;';
+    sendBox = document.createElement('input');
+    sendBox.type = 'checkbox';
+    sendBox.checked = job.emailCustomer === true;
+    sendBox.style.cssText = 'width:20px;height:20px;margin:0;flex-shrink:0;';
+    sendRow.appendChild(sendBox);
+    sendRow.appendChild(document.createTextNode('Send report to customer'));
+    card.appendChild(sendRow);
+  }
+
   const submit = document.createElement('button');
   submit.className = 'btn btn-primary';
   submit.style.cssText = 'width:100%;';
   // Drains of any body just say Submit (Oct 20)
-  submit.textContent = job.correcting ? 'Save corrections' : job.kind === 'pool drain' ? 'Submit' : 'Submit ' + job.kind;
+  submit.textContent = job.correcting ? 'Save corrections' : job.kind === 'pool drain' ? 'Submit' : 'Submit ' + jobKindLabel(shownJobKind(job)).toLowerCase();
   card.appendChild(submit);
 
   // What is entered is kept on this phone while the job is open, so leaving the
@@ -12746,6 +12849,7 @@ function openJobPage(customer, job){
       customerId: customer ? customer.id : null, customerName: customer ? customer.name : '', title: job.title,
       notes: notes.value.trim(), photo: stored, photoMore: storedMore, video: videoRef, videoMore: videoMore, date: job.dayISO || todayDateStr(),
       technicianId: currentUser ? currentUser.id : '',
+      sendToCustomer: sendBox ? sendBox.checked : undefined,
       submittedAt: new Date().toISOString()
     });
     lsSet('jobSubmissions', list);
@@ -12755,13 +12859,23 @@ function openJobPage(customer, job){
     // once every one of them has been submitted.
     const stamp = new Date().toISOString();
     const noteText = notes.value.trim();
+    const sendChoice = sendBox ? sendBox.checked : undefined;   // the report page's tick replaces the one from when the job was made
     if(job.kind === 'task'){
       const all = lsGet('tasks') || [];
       const t = all.find(x => x.id === job.id);
       if(t){
         const who = (t.customerIds || []).length ? t.customerIds.map(id => 'task:' + t.id + ':' + id) : ['task:' + t.id + ':none'];
         const subs = jobSubmissions();
+        // This customer's report, when it is to be sent (Nov 30)
+        if(customer && (sendChoice !== undefined ? sendChoice : jobEmailStart('task', t, customer.id))){
+          const refill = isRefillJob(t);
+          queueJobEmail(customer, {kind: 'task', id: t.id + ':' + customer.id, title: refill ? jobKindLabel('clean refill') : (t.title || 'Task'),
+            date: job.dayISO || todayDateStr(), doneAt: stamp, doneBy: currentUser ? currentUser.id : '',
+            doneExtraWork: Array.isArray(t.extraWork) ? t.extraWork.map(li => String((li && li.description) || '').trim()).filter(Boolean) : [],
+            donePhoto: stored, donePhotoMore: storedMore});
+        }
         if(who.every(k => subs.some(x => x.key === k))){
+          if(sendChoice !== undefined && who.length === 1) t.emailCustomer = sendChoice;
           t.done = true;
           t.doneAt = stamp;
           t.doneBy = currentUser ? currentUser.id : '';
@@ -12777,6 +12891,13 @@ function openJobPage(customer, job){
             if(x) [x.video].concat(x.videoMore || []).forEach(v => { if(isPhotoRef(v)) vids.push(v); });
           });
           if(vids.length){ t.doneVideo = vids[0]; if(vids.length > 1) t.doneVideoMore = vids.slice(1); }
+          // Its photos too (Nov 30): every customer's, so the office's report shows them
+          const pics = [];
+          who.forEach(k=>{
+            const x = subs.find(y => y.key === k);
+            if(x) [x.photo].concat(x.photoMore || []).forEach(r => { if(isPhotoRef(r) && pics.indexOf(r) === -1) pics.push(r); });
+          });
+          if(pics.length){ t.donePhoto = pics[0]; if(pics.length > 1) t.donePhotoMore = pics.slice(1); }
           // Its time: every customer's part added up (Oct 10)
           const total = who.reduce((n, k)=>{ const x = subs.find(y => y.key === k); return n + ((x && x.durationMs) || 0); }, 0);
           if(total) t.doneDurationMs = total;
@@ -12803,6 +12924,7 @@ function openJobPage(customer, job){
         // Every extra work item was ticked to get here (Oct 13)
         // With the air valve and drain plug tick first (Nov 16)
         fc.doneExtraWork = FILTER_CHECKS.concat(Array.isArray(fc.lineItems) ? fc.lineItems.map(li => String((li && li.description) || '').trim()).filter(Boolean) : []);
+        if(sendChoice !== undefined) fc.emailCustomer = sendChoice;
         lsSet('scheduledFilterCleans', cleans);
         try{ refreshNcLastDone(); }catch(e){}
         // Unless the office unticked Email customer on its group (Oct 11)
@@ -12827,6 +12949,7 @@ function openJobPage(customer, job){
         if(storedMore.length) pd.donePhotoMore = storedMore;
         if(isPhotoRef(videoRef)) pd.doneVideo = videoRef;
         if(videoMore.length) pd.doneVideoMore = videoMore;
+        if(sendChoice !== undefined) pd.emailCustomer = sendChoice;
         lsSet('scheduledPoolDrains', drains);
         try{ refreshNcLastDone(); }catch(e){}
         // The customer's Email customer on the website's Drains page (Oct 19)
@@ -12850,6 +12973,7 @@ function openJobPage(customer, job){
         if(isPhotoRef(videoRef)) j.doneVideo = videoRef;
         if(videoMore.length) j.doneVideoMore = videoMore;
         if(replacements.length) j.doneReplacements = replacements.slice();
+        if(sendChoice !== undefined) j.emailCustomer = sendChoice;
         lsSet('scheduledWorkOrders', jobs);
         // Unless the office unticked Email customer on it (Oct 3)
         if(customer && j.emailCustomer !== false) queueJobEmail(customer, Object.assign({kind: 'work order'}, j));
@@ -14002,9 +14126,9 @@ function renderServicedList(){
     row.innerHTML = `<div style="min-width:0;flex:1 1 auto;"><div class="cust-name" style="display:flex;align-items:center;min-width:0;"><span class="cust-name-text" style="flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${c.name}</span><span style="flex:0 0 auto;">${durationBadge}</span></div><div class="cust-meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${showsDay ? forDay : ''}${c.address || 'No address on file'}</div></div>`;
     row.dataset.doneAt = c.lastServicedAt || '';
     container.appendChild(servicedDropdown(row, [
-      ['Reschedule', ()=> reserviceCustomer(c, entry.day)],
+      ['View report', ()=> openServicedReport(c, null)],
       isAdminUser() ? ['Corrections', ()=> startCorrection(c)] : null,
-      ['View report', ()=> openServicedReport(c, null)]
+      ['Reschedule', ()=> reserviceCustomer(c, entry.day)]
     ]));
   });
   // Jobs and services together, the most recent at the top
@@ -14107,12 +14231,12 @@ function servicedJobRow(job){
   left.appendChild(name); left.appendChild(meta);
   row.appendChild(left);
   return servicedDropdown(row, [
-    ['Reschedule', ()=> rescheduleDoneJob(job)],
-    ['Corrections', ()=> correctDoneJob(job)],
     ['View report', ()=>{
       if(customer && job.report) openServicedReport(customer, job.report);
       else showToast('No report was saved for this one');
-    }]
+    }],
+    ['Corrections', ()=> correctDoneJob(job)],
+    ['Reschedule', ()=> rescheduleDoneJob(job)]
   ]);
 }
 
@@ -14132,11 +14256,12 @@ function rescheduleDoneJob(job, move){
   const wasTech = String(rec.technicianId || (Array.isArray(rec.technicianIds) && rec.technicianIds[0]) || rec.doneBy || '');
   const overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
-  overlay.innerHTML = '<div class="confirm-box" id="rdjBox" style="max-width:420px;">'
+  overlay.innerHTML = '<div class="confirm-box" id="rdjBox" style="max-width:420px;max-height:92vh;overflow-y:auto;">'
     + '<h3 style="font-size:16px;margin:0 0 4px;">Reservice</h3>'
     + '<p style="font-size:12.5px;color:var(--muted);margin:0 0 14px;"></p>'
     + '<div class="field"><label>Date</label><input type="date" id="rdjDate" data-nopast></div>'
     + '<div class="field"><label>Technician</label><select id="rdjTech"></select></div>'
+    + (move ? '' : '<div class="field" id="rdjRpHost" style="display:none;"></div>')
     + '<div class="btn-row" style="flex-wrap:nowrap;"><button type="button" class="btn btn-primary" id="rdjGo" style="flex:1 1 0;">Reservice</button>'
     + '<button type="button" class="btn btn-ghost" id="rdjCancel" style="flex:1 1 0;">Cancel</button></div></div>';
   overlay.querySelector('p').textContent = (job.title || jobKindLabel(job.kind))
@@ -14147,6 +14272,22 @@ function rescheduleDoneJob(job, move){
   if(Array.from(sel.options).some(o => o.value === wasTech)) sel.value = wasTech;
   document.body.appendChild(overlay);
   try{ overlay.querySelector('#rdjDate').value = todayDateStr(); }catch(e){}
+  // Where in that technician's route it goes (Nov 17), as when scheduling one
+  let rdjRp = null;
+  if(!move){
+    const rdjDateEl = overlay.querySelector('#rdjDate');
+    rdjRp = makeRoutePlace({host: 'rdjRpHost', active: ()=> true, date: ()=> rdjDateEl.value,
+      techIds: ()=> sel.value ? [sel.value] : [],
+      customerIds: ()=> job.customerId ? [job.customerId] : [],
+      label: ()=> (jobKindIcon(shownJobKind(job)) ? jobKindIcon(shownJobKind(job)) + ' ' : '') + (job.title || jobKindLabel(shownJobKind(job))),
+      stopsFor: appRouteStopsFor, techName: id => ((techs.find(t => String(t.id) === String(id))) || {}).name || 'Technician',
+      nameOf: c => c.name || ''});
+    const refreshRp = ()=>{ rdjRp.reset(); };
+    sel.addEventListener('change', refreshRp);
+    rdjDateEl.addEventListener('change', refreshRp);
+    rdjDateEl.addEventListener('input', refreshRp);
+    setTimeout(()=> rdjRp.refresh(), 0);
+  }
   const close = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
   overlay.querySelector('#rdjCancel').addEventListener('click', close);
   overlay.addEventListener('click', e=>{ if(e.target === overlay) close(); });
@@ -14183,6 +14324,8 @@ function rescheduleDoneJob(job, move){
     if(where[1] === 'task'){ copy.done = false; delete copy.seriesId; } else copy.status = 'scheduled';
     copy.createdAt = new Date().toISOString();
     copy.reservice = true;
+    delete copy.placeAfter;
+    { const place = rdjRp ? rdjRp.value() : undefined; if(typeof place === 'string') copy.placeAfter = place; }
     now.push(copy);
     if(!lsSet(where[0], now)){ showToast('Could not save \u2014 the phone is full'); return; }
     // Remembered on this phone only, so Serviced shows one row however many times it is rescheduled and done
@@ -14233,37 +14376,63 @@ document.getElementById('servicedTechSel').addEventListener('change', (e)=>{
 // Admins choose whose Today list a reserviced customer goes on (Oct 13).
 // Resolves with that technician's id, or null if the window is cancelled.
 function pickReserviceTech(customer){
+  // Resolves {tech, date, after}: whose Today it goes on (an admin picks; a technician's own),
+  // which day (today to start with), and where in that route (Nov 17); null when cancelled
   return new Promise(resolve=>{
     let who = null; try{ who = currentUser; }catch(e){}
+    const admin = isAdminUser();
     const techs = techniciansInOrder().filter(t => t && t.id);
     if(who && who.id && !techs.some(t => String(t.id) === String(who.id))) techs.unshift({id: who.id, name: who.name || 'Me'});
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
     const box = document.createElement('div');
     box.className = 'confirm-box';
-    box.style.maxWidth = '420px';
+    box.style.cssText = 'max-width:420px;max-height:92vh;overflow-y:auto;';
     box.innerHTML = '<h3 style="font-size:16px;margin:0 0 4px;"></h3>'
-      + '<p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">Their report stays as it is. Whose Today list should they go on, just for today?</p>'
-      + '<div class="field"><label>Technician</label><select></select></div>'
+      + '<p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">Their report stays as it is. Pick the day'
+      + (admin ? ', who does it,' : '') + ' and where it goes in the route.</p>'
+      + '<div class="field"><label>Date</label><input type="date" data-date data-nopast></div>'
+      + (admin ? '<div class="field"><label>Technician</label><select></select></div>' : '')
+      + '<div class="field" id="rsvRpHost" style="display:none;"></div>'
       + '<div class="btn-row" style="margin-top:6px;"><button type="button" class="btn btn-ghost" data-no>Cancel</button><button type="button" class="btn btn-primary" data-go>Reservice</button></div>';
     box.querySelector('h3').textContent = 'Reservice ' + (customer.name || '');
+    const dateEl = box.querySelector('[data-date]');
+    dateEl.value = todayDateStr();
     const sel = box.querySelector('select');
-    techs.forEach(t=>{
-      const o = document.createElement('option');
-      o.value = String(t.id);
-      // Just "(assigned)" on their own technician; no "(me)" (Tyrus, Oct 14)
-      o.textContent = (t.name || 'Technician')
-        + (String(t.id) === String(customer.technicianId || '') ? ' (assigned)' : '');
-      sel.appendChild(o);
-    });
-    // Starts on whoever pressed it, as Reservice always did
-    if(who && who.id) sel.value = String(who.id);
+    const techId = ()=> sel ? sel.value : String((who && who.id) || customer.technicianId || '');
+    if(sel){
+      techs.forEach(t=>{
+        const o = document.createElement('option');
+        o.value = String(t.id);
+        // Just "(assigned)" on their own technician; no "(me)" (Tyrus, Oct 14)
+        o.textContent = (t.name || 'Technician')
+          + (String(t.id) === String(customer.technicianId || '') ? ' (assigned)' : '');
+        sel.appendChild(o);
+      });
+      // Starts on whoever pressed it, as Reservice always did
+      if(who && who.id) sel.value = String(who.id);
+    }
     overlay.appendChild(box);
     document.body.appendChild(overlay);
+    const rp = makeRoutePlace({host: 'rsvRpHost', active: ()=> true, date: ()=> dateEl.value,
+      techIds: ()=> techId() ? [techId()] : [],
+      customerIds: ()=> [customer.id],
+      label: ()=> customer.name || 'Customer',
+      stopsFor: appRouteStopsFor, techName: id => ((techs.find(t => String(t.id) === String(id))) || {}).name || 'Technician',
+      nameOf: c => c.name || ''});
+    const refresh = ()=> rp.reset();
+    if(sel) sel.addEventListener('change', refresh);
+    dateEl.addEventListener('change', refresh);
+    dateEl.addEventListener('input', refresh);
+    setTimeout(()=> rp.refresh(), 0);
     let done = false;
     const finish = v => { if(done) return; done = true; overlay.remove(); resolve(v); };
     box.querySelector('[data-no]').addEventListener('click', ()=> finish(null));
-    box.querySelector('[data-go]').addEventListener('click', ()=> finish(sel.value || null));
+    box.querySelector('[data-go]').addEventListener('click', ()=>{
+      if(!dateEl.value){ showToast('Set a date first'); return; }
+      const place = rp.value();
+      finish({tech: techId() || null, date: dateEl.value, after: typeof place === 'string' ? place : undefined});
+    });
     // Closed some other way (a tap outside): nothing happens
     new MutationObserver((m, obs)=>{ if(!overlay.isConnected){ obs.disconnect(); finish(null); } })
       .observe(document.body, {childList: true});
@@ -14586,10 +14755,13 @@ async function reserviceCustomer(customer, forDay){
   // drawn with (a sync in between replaces every customer with a fresh copy)
   customer = customers.find(x => x && x.id === customer.id) || customer;
   // An admin picks whose Today it goes on first; cancelling changes nothing
-  let toTech = null;
-  if(isAdminUser()){
-    toTech = await pickReserviceTech(customer);
-    if(!toTech) return;
+  let toTech = null, toDate = todayDateStr(), toAfter;
+  {
+    const pick = await pickReserviceTech(customer);
+    if(!pick) return;
+    toTech = pick.tech;
+    toDate = pick.date || toDate;
+    toAfter = pick.after;
     customer = customers.find(x => x && x.id === customer.id) || customer;
   }
   // The original report stays exactly as it was. This flag marks the NEXT
@@ -14622,22 +14794,51 @@ async function reserviceCustomer(customer, forDay){
     await saveSkippedVisits(customer.id, filtered);
   }
 
-  // Reserviced by an admin: on the admin's own Today list, just for today,
-  // rather than back with the technician who sent the report
+  // Reserviced by an admin: on the chosen technician's list (the admin's own to
+  // start with), for the day picked (today to start with), rather than back
+  // with the technician who sent the report
   let who = null; try{ who = currentUser; }catch(e){}
-  // Always a "just today" move to the admin who pressed it, whoever's
-  // customer it is (their own included), replacing any move touching today,
-  // and marked as a reservice so it shows JUST TODAY even on their own customer
-  if(isAdminUser() && (toTech || (who && who.id))){
-    const target = String(toTech || who.id);
-    saveMoveJustOnce(customer.id, today, today, target);
+  const target = String(toTech || (who && who.id) || '');
+  const dayText = toDate === today ? '' : ' for ' + new Date(toDate + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'});
+  // Always a one-off move for an admin, whoever's customer it is (their own
+  // included), replacing any move touching today, and marked as a reservice so
+  // it says RESERVICE; a technician's own only needs one when it is another day
+  if(target && (isAdminUser() || toDate !== today)){
+    saveMoveJustOnce(customer.id, today, toDate, target);
     const moves = loadReschedules();
-    moves.forEach(r => { if(r && r.customerId === customer.id && r.toDate === today
+    moves.forEach(r => { if(r && r.customerId === customer.id && r.toDate === toDate
       && String(r.technicianId || '') === target) r.reservice = true; });
     lsSet('rescheduledVisits', moves);
+  }
+  // Where in the route (Nov 17): that day's order for that technician, with them put there
+  if(target && typeof toAfter === 'string'){
+    try{
+      const full = appRouteStopsFor(target, toDate);
+      const ids = full.filter(x => !x.isJob).map(x => String(x.id)).filter(id => id !== String(customer.id));
+      let at = ids.length;
+      if(toAfter === '') at = 0;
+      else if(toAfter.indexOf('job:') === 0){
+        // After a job: straight after that job's own customer's stop
+        const k = full.findIndex(x => String(x.id) === toAfter);
+        let own = null; for(let n = k - 1; n >= 0 && !own; n--) if(!full[n].isJob) own = String(full[n].id);
+        const p = own ? ids.indexOf(own) : -1;
+        at = p === -1 ? ids.length : p + 1;
+      } else { const p = ids.indexOf(String(toAfter)); at = p === -1 ? ids.length : p + 1; }
+      ids.splice(at, 0, String(customer.id));
+      const once = lsGet('routeOrdersOnce') || {};
+      Object.keys(once).forEach(k => { if(k < today) delete once[k]; });
+      once[toDate] = once[toDate] || {};
+      once[toDate][target] = ids;
+      lsSet('routeOrdersOnce', once);
+      if(fieldRouteOrder['date:' + toDate + '|' + target]){ delete fieldRouteOrder['date:' + toDate + '|' + target]; saveFieldRouteOrder(); }
+      lsSet('routeOrdersOnceToSend', Date.now());
+      pushOnceRouteOrders();
+    }catch(e){ console.warn('reservice place', e); }
+  }
+  if(target && (isAdminUser() || toDate !== today)){
     const t = techniciansInOrder().find(x => x && String(x.id) === target);
-    showToast(customer.name + (who && String(who.id) === target ? ' moved to your Today list'
-      : ' moved to ' + ((t && t.name) || 'their') + '\u2019s Today list'));
+    showToast(customer.name + (who && String(who.id) === target ? ' moved to your Today list' + dayText
+      : ' moved to ' + ((t && t.name) || 'their') + '\u2019s ' + (dayText ? 'list' + dayText : 'Today list')));
   } else {
     showToast(customer.name + ' moved back to Today\'s list');
   }
@@ -15541,7 +15742,7 @@ async function renderTaskReport(customerId, taskId){
     + (t.doneBy ? '<div class="rdate">Completed by ' + esc(by) + '</div>' : '')
     + (t.doneDurationMs ? '<div class="rdate">Time on the job ' + esc(formatDuration(t.doneDurationMs)) + '</div>' : '')
     + '</div><div class="report-badge">Completed</div></div>'
-    + sec('Task') + '<div class="report-notes" style="white-space:pre-wrap;">' + esc(t.title || 'Task') + '</div>'
+    + sec(isRefillJob(t) ? 'Clean & refill' : 'Task') + '<div class="report-notes" style="white-space:pre-wrap;">' + esc(t.title || 'Task') + '</div>'
     + (t.details ? sec('Details') + '<div class="report-notes" style="white-space:pre-wrap;">' + esc(t.details) + '</div>' : '')
     + (t.doneNotes ? sec('Technician\u2019s notes') + '<div class="report-notes" style="white-space:pre-wrap;">' + esc(t.doneNotes) + '</div>' : '')
     + '</div>';
@@ -15876,12 +16077,12 @@ function drawReportRows(){
     dateCell.textContent = fmtDate(d.ts);
     when.appendChild(dateCell);
     const tag = document.createElement('span');
-    const tc = d.wo ? jobKindColours('work order') : d.fc ? jobKindColours('filter clean') : d.pd ? jobKindColours('pool drain') : d.task ? jobKindColours('task')
+    const tc = d.wo ? jobKindColours('work order') : d.fc ? jobKindColours('filter clean') : d.pd ? jobKindColours('pool drain') : d.task ? jobKindColours(isRefillJob(d.task) ? 'clean refill' : 'task')
       : ['var(--teal-pale)', 'var(--teal-deep)'];
     tag.style.cssText = "margin-left:0;vertical-align:middle;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600;"
       + 'letter-spacing:0.07em;text-transform:uppercase;padding:3px 6px;border-radius:6px;'
       + 'color:' + tc[1] + ';background:' + (isOpen && !d.wo && !d.fc && !d.pd && !d.task ? 'var(--card)' : tc[0]) + ';';
-    tag.textContent = d.wo ? 'Work order ' + workOrderNumberText(d.wo.workOrderNumber) : d.fc ? 'Filter clean' : d.pd ? drainTitle(d.pd) : d.task ? 'Task' : 'Service report';
+    tag.textContent = d.wo ? 'Work order ' + workOrderNumberText(d.wo.workOrderNumber) : d.fc ? 'Filter clean' : d.pd ? drainTitle(d.pd) : d.task ? (isRefillJob(d.task) ? 'Clean & refill' : 'Task') : 'Service report';
     when.appendChild(tag);
     const extra = d.wo ? (d.wo.title || '') : d.task ? (d.task.title || '') : [d.isRedo ? 'Redone' : '', correctionLabel(d.meta, true)].filter(Boolean).join(' \u00b7 ');
     if(extra){
@@ -18031,7 +18232,7 @@ function awcBuild(pane){
           <label style="margin:0;">Scheduled date</label>
           <span class="awc-num" id="awcWoNumber"></span>
         </div>
-        <input type="date" id="awcWoDate" data-nopast style="width:auto;min-width:0;max-width:140px;">
+        <input type="date" id="awcWoDate" data-nopast style="width:auto;min-width:160px;max-width:160px;">
         <!-- The four ticks in two even columns under the date (Oct 19): Photo and
              Video required, then Email customer and Include prices, as on the
              website. A label too long for its half wraps rather than running
@@ -18056,7 +18257,6 @@ function awcBuild(pane){
         <div class="btn-row" style="gap:8px;margin-top:4px;">
           <button type="button" class="btn btn-ghost" id="awcAddLine" style="width:auto;">+ Add line item</button>
           <button type="button" class="btn btn-ghost" id="awcAddFilterClean" style="width:auto;">+ Filter clean</button>
-          <button type="button" class="btn btn-ghost" data-new-ps style="width:auto;">+ New product or service</button>
         </div>
       </div>
       <div class="field">
@@ -18109,12 +18309,13 @@ function awcBuild(pane){
       <div class="field">
         <label>Scheduled date</label>
         <div style="display:flex;align-items:center;gap:10px;">
-          <input type="date" id="awcTaskDate" data-nopast style="width:auto;min-width:0;max-width:140px;">
+          <input type="date" id="awcTaskDate" data-nopast style="width:auto;min-width:160px;max-width:160px;">
           <button type="button" class="btn btn-primary" id="awcSavedTasks" style="width:auto;margin-left:auto;padding:9px 14px;font-size:14px;white-space:nowrap;flex-shrink:0;">Saved tasks</button>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:12px;">
           <label class="inline-check"><input type="checkbox" id="awcTaskPhoto"> Photo required</label>
           <label class="inline-check"><input type="checkbox" id="awcTaskVideo"> Video required</label>
+          <label class="inline-check"><input type="checkbox" id="awcTaskEmail"> Email customer</label>
         </div>
       </div>
       <div class="field" style="position:relative;">
@@ -18162,8 +18363,8 @@ function awcBuild(pane){
       </div>
       <button type="button" class="btn btn-primary" id="awcAddTask" style="margin-bottom:8px;">Add to route</button>
       <div class="btn-row" style="flex-wrap:nowrap;">
-        <button type="button" class="btn btn-ghost" id="awcSaveTemplate" style="flex:1 1 0;min-width:0;">Save for reuse</button>
         <button type="button" class="btn btn-ghost" id="awcTaskClear" style="flex:1 1 0;min-width:0;">Clear</button>
+        <button type="button" class="btn btn-ghost" id="awcSaveTemplate" style="flex:1 1 0;min-width:0;">Save for reuse</button>
       </div>
     </div>
 
@@ -18616,7 +18817,9 @@ function awcRenderLines(boxId){
     desc.setAttribute('autocomplete', 'off');
     const sug = document.createElement('div');
     sug.className = 'awc-suggest';
-    sug.style.top = '100%';
+    // Opens above the line being typed in (Nov 18), so the keyboard and finger don't cover it
+    sug.style.top = 'auto'; sug.style.bottom = '100%'; sug.style.marginTop = '0'; sug.style.marginBottom = '4px';
+    sug.style.boxShadow = '0 -4px 14px rgba(15,46,46,0.14)';
     // Across the whole line, not just the description box (Oct 21), so names read in full
     row.style.position = 'relative';
     descWrap.appendChild(desc);
@@ -18922,10 +19125,14 @@ async function awcSendQuote(){
       if(!c.email){ notSent.push((c.name || 'Customer') + ' (no email on file)'); continue; }
       const quoteId = 'wo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
       const number = awcNextQuoteNumber();
+      const details = awcQuoteDownloadDetails(c, 'Quote', dateText, items, total, notes, number, expiresDays, name);
+      // The Approve and Decline buttons need the estimate's code on the server (Nov 18):
+      // tried twice, and an estimate never goes out without them
+      let respondUrl = await awcRegisterQuote(quoteId, expiresDays, details);
+      if(!respondUrl) respondUrl = await awcRegisterQuote(quoteId, expiresDays, details);
+      if(!respondUrl){ notSent.push((c.name || 'Customer') + ' (couldn\u2019t set up Approve and Decline, no signal)'); continue; }
       lsSet('quoteCounter', number);
       queueSetupSend('quoteCounter');
-      const details = awcQuoteDownloadDetails(c, 'Quote', dateText, items, total, notes, number, expiresDays, name);
-      const respondUrl = await awcRegisterQuote(quoteId, expiresDays, details);
       const html = awcQuoteEmailHtml(c, 'Quote', dateText, items, total, notes, null, respondUrl, number, expiresDays);
       const subject = 'Estimate from ' + awcCompanyName() + ' — ' + c.name;
       const res = await fieldAuthed('/functions/v1/send-report', {
@@ -18954,7 +19161,7 @@ async function awcSendQuote(){
     showToast('Estimate sent to ' + (sent === 1 ? (picked[0].name || 'the customer') : sent + ' customers'));
     awcClearQuote();
   } else {
-    showToast((sent ? 'Sent to ' + sent + '. ' : '') + 'Not sent: ' + notSent.join(', ') + ' — it’s saved; try again with a connection.');
+    showToast((sent ? 'Sent to ' + sent + '. ' : '') + 'Not sent: ' + notSent.join(', ') + ' — try again with a connection.');
     awcShowQuoteNumber();
   }
 }
@@ -19114,8 +19321,8 @@ function awcOpenQuote(w){
   const frame = document.createElement('iframe');
   frame.style.cssText = 'flex:1;min-height:360px;width:100%;border:1px solid var(--line);border-radius:10px;background:#F4F6F5;';
   frame.setAttribute('sandbox', '');
-  frame.srcdoc = w.emailHtml ? quoteHtmlForLook(w.emailHtml, w.lineAnswers) : awcQuoteEmailHtml((customers || []).find(c => c && c.id === w.customerId) || {name: 'Customer'},
-    'Quote', w.date || '', w.lineItems || [], Number(w.total) || 0, w.notes || '', null, null, w.number);
+  frame.srcdoc = w.emailHtml ? quoteHtmlForLook(w.emailHtml, w.lineAnswers) : quoteHtmlForLook(awcQuoteEmailHtml((customers || []).find(c => c && c.id === w.customerId) || {name: 'Customer'},
+    'Quote', w.date || '', w.lineItems || [], Number(w.total) || 0, w.notes || '', null, awcSampleRespondUrl(), w.number), w.lineAnswers);
   const btns = document.createElement('div');
   btns.className = 'btn-row';
   btns.style.cssText = 'margin-top:12px;flex-wrap:nowrap;';
@@ -19199,7 +19406,7 @@ function awcCustomizeQuoteEmail(){
     const sample = {name: 'Sample Customer', address: '123 Main St'};
     const html = awcQuoteEmailHtml(sample, 'Quote', new Date().toLocaleDateString(undefined, {month: 'long', day: 'numeric', year: 'numeric'}),
       [{description: 'Variable-speed pump', qty: 1, price: 1249}, {description: 'Install labor', qty: 2, price: 95}],
-      1439, 'Sample notes.', values(), null, awcNextQuoteNumber(), awcQuoteExpiresDays());
+      1439, 'Sample notes.', values(), awcSampleRespondUrl(), awcNextQuoteNumber(), awcQuoteExpiresDays());
     const pv = document.createElement('div');
     pv.className = 'confirm-overlay';
     pv.style.zIndex = '400';
@@ -19209,7 +19416,7 @@ function awcCustomizeQuoteEmail(){
     const fr = document.createElement('iframe');
     fr.setAttribute('sandbox', '');
     fr.style.cssText = 'flex:1;min-height:420px;width:100%;border:1px solid var(--line);border-radius:10px;';
-    fr.srcdoc = html;
+    fr.srcdoc = quoteHtmlForLook(html);
     const done = document.createElement('button');
     done.type = 'button'; done.className = 'btn btn-primary'; done.style.marginTop = '12px'; done.textContent = 'Close';
     done.addEventListener('click', ()=> pv.remove());
@@ -19229,6 +19436,13 @@ function emailLinksKeepLook(html){
     .replace(/(;|")color:([^;"!]+);/, (m, a, c) => a + 'color:' + c + ' !important;')
     .replace(/font-weight:([^;"!]+);/, (m, w) => 'font-weight:' + w + ' !important;')
     .replace(/font-size:([^;"!]+);/, (m, w) => 'font-size:' + w + ' !important;'));
+}
+// A sample answer link for previews (Nov 18): the Approve, Decline, Download and
+// Send a message buttons show as the customer will see them; nothing in them can be pressed
+function awcSampleRespondUrl(){
+  const t = '0123456789abcdef0123456789abcdef';
+  awcQuoteCanDownload[t] = true;
+  return new URL('quote-response.html', location.href).href.split('?')[0] + '?s=sample&t=' + t;
 }
 function awcQuoteEmailHtml(customer, type, dateText, items, total, notes, styleOverride, respondUrl, quoteNumber, expiresDays){
   const style = lsGet('reportEmailStyle') || {};
@@ -19638,17 +19852,17 @@ function awcClearWo(){
 function awcTicks(){
   const t = lsGet('workCenterTicks') || {};
   return {woPhoto: t.woPhoto !== false, woVideo: !!t.woVideo, woEmail: t.woEmail !== false, woPrices: t.woPrices !== false,
-          taskPhoto: !!t.taskPhoto, taskVideo: !!t.taskVideo};
+          taskPhoto: !!t.taskPhoto, taskVideo: !!t.taskVideo, taskEmail: !!t.taskEmail};
 }
 function awcApplyTicks(which){
   const t = awcTicks();
   const set = (id, v)=>{ const el = document.getElementById(id); if(el) el.checked = v; };
   if(which !== 'task'){ set('awcWoPhoto', t.woPhoto); set('awcWoVideo', t.woVideo); set('awcWoEmail', t.woEmail); set('awcWoPrices', t.woPrices); }
-  if(which !== 'wo'){ set('awcTaskPhoto', t.taskPhoto); set('awcTaskVideo', t.taskVideo); }
+  if(which !== 'wo'){ set('awcTaskPhoto', t.taskPhoto); set('awcTaskVideo', t.taskVideo); set('awcTaskEmail', t.taskEmail); }
 }
 function awcWireTicks(){
  [['awcWoPhoto', 'woPhoto'], ['awcWoVideo', 'woVideo'], ['awcWoEmail', 'woEmail'], ['awcWoPrices', 'woPrices'],
- ['awcTaskPhoto', 'taskPhoto'], ['awcTaskVideo', 'taskVideo']].forEach(([id, key])=>{
+ ['awcTaskPhoto', 'taskPhoto'], ['awcTaskVideo', 'taskVideo'], ['awcTaskEmail', 'taskEmail']].forEach(([id, key])=>{
   const el = document.getElementById(id);
   if(!el) return;
   el.addEventListener('change', ()=>{
@@ -19810,6 +20024,7 @@ function awcAddTask(){
   const until = document.getElementById('awcTaskUntil').value;
   const photoRequired = document.getElementById('awcTaskPhoto').checked;
   const videoRequired = document.getElementById('awcTaskVideo').checked;
+  const emailCustomer = document.getElementById('awcTaskEmail').checked;
 
   // Stored as the dates it falls on, a year ahead unless told otherwise
   const dates = [date];
@@ -19854,6 +20069,7 @@ function awcAddTask(){
         taskGroupId,
         photoRequired,
         videoRequired,
+        emailCustomer,
         done: false,
         createdAt: new Date().toISOString()
       };
@@ -19869,9 +20085,9 @@ function awcAddTask(){
   fieldNoteLocalChange();
   awcClearTask();
   try{ if(typeof renderHomeList === 'function') renderHomeList(); }catch(e){}
-  if(editedTask){ awcKind = 'Task'; awcView = 'current'; awcApply(); showToast('Task saved'); return; }
+  if(editedTask){ awcKind = 'Task'; awcView = 'current'; awcApply(); showToast((isRefillJob({title: title}) ? 'Clean & refill' : 'Task') + ' saved'); return; }
   const who = techIds.length === 1 ? 'the route' : awcTechNames(techIds) + '\u2019s routes';
-  showToast(dates.length === 1 ? 'Task added to ' + who
+  showToast(dates.length === 1 ? (isRefillJob({title: title}) ? 'Clean & refill' : 'Task') + ' added to ' + who
     : 'Added ' + dates.length + ' times to ' + who + ', every ' + awcRepeatWords(everyDays));
   try{ acalBackAfterSave('Task'); }catch(e){}
 }
@@ -20397,6 +20613,7 @@ function awcOpenForEditing(isTask, r){
     document.getElementById('awcTaskDate').value = first.date || todayDateStr();
     document.getElementById('awcTaskPhoto').checked = !!first.photoRequired;
     document.getElementById('awcTaskVideo').checked = !!first.videoRequired;
+    document.getElementById('awcTaskEmail').checked = first.emailCustomer === true;
     awcTaskCustomers = (first.customerIds || []).slice();
     awcTaskTechs = first.technicianId ? [String(first.technicianId)] : [];
     const every = first.everyDays || (first.everyWeeks ? first.everyWeeks * 7 : 0);
@@ -20500,7 +20717,7 @@ function awcVisitEditor(isTask, id, onDone){
   let lines = null, notes = null, title = null, details = null;
   if(isTask){
     title = document.createElement('input'); title.value = item.title || '';
-    panel.appendChild(field('Task', title));
+    panel.appendChild(field(isRefillJob(item) ? 'Clean & refill' : 'Task', title));
     details = document.createElement('textarea'); details.rows = 3; details.value = item.details || '';
     panel.appendChild(field('Details', details));
   } else {
@@ -20858,7 +21075,7 @@ function awcRenderHistory(){
 // was set.
 (function datePlaceholders(){
   // Every date box you can see (Nov 2), not just the WorkCenter's two
-  const isBox = el => el && el.tagName === 'INPUT' && el.type === 'date' && !/opacity:\s*0|width:\s*0|display:\s*none/.test(el.getAttribute('style') || '');
+  const isBox = el => el && el.tagName === 'INPUT' && el.type === 'date' && !/opacity:\s*0(?![.\d])|(^|[;\s])width:\s*0(?![.\d%a-z])|display:\s*none/.test(el.getAttribute('style') || '');
   const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
   // Only where the phone draws nothing itself: a computer shows its own
   const own = !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -21450,7 +21667,11 @@ function acalOnDays(){
   });
   (lsGet('tasks') || []).forEach(t=>{
     if(!t || t.reopened || !t.date || !mineTech(t.technicianId)) return;
-    day(t.date).tk.push({rec: t, cid: (t.customerIds || [])[0] || t.customerId || '', st: t.done ? 'done' : t.held ? '' : 'app', tech: t.technicianId, crLike: isRefillJob(t)});
+    // A task for several customers has a row for each of them (Nov 20), not just the first
+    const cids = (t.customerIds || []).filter(Boolean);
+    (cids.length ? cids : [t.customerId || '']).forEach(cid=>{
+      day(t.date).tk.push({rec: t, cid: cid, many: cids.length > 1, st: t.done ? 'done' : t.held ? '' : 'app', tech: t.technicianId, crLike: isRefillJob(t)});
+    });
   });
   return by;
 }
@@ -22066,7 +22287,7 @@ function acalDayWindow(on){
       if(!done) right.push(sel);   // a finished job shows no technician menu (Nov 3)
       // Move (Nov 1): to another day; the route follows
       if(!done) right.push(moveBtn({
-        name: name, what: k === 'wo' ? 'Work order' + (rec.workOrderNumber ? ' #' + String(rec.workOrderNumber).padStart(4, '0') : '') : 'Task' + (c && rec.title ? ': ' + rec.title : ''),
+        name: name, what: k === 'wo' ? 'Work order' + (rec.workOrderNumber ? ' #' + String(rec.workOrderNumber).padStart(4, '0') : '') : (tag === 'cr' ? 'Clean & refill' : 'Task' + (c && rec.title ? ': ' + rec.title : '')),
         techId: rec.technicianId || '',
         onMove: (to, tech)=>{
           const list = lsGet(kinds[k][0]) || [];
@@ -22090,6 +22311,22 @@ function acalDayWindow(on){
         bin.style.cssText = 'display:inline-flex;cursor:pointer;';
         bin.innerHTML = '<svg class="weir-bin" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         bin.addEventListener('click', async ()=>{
+          // A task for several customers: the bin on one customer's row takes only that customer off it
+          if(k === 'tk' && it.many && it.cid){
+            const okOne = await confirmDialog('Take ' + String(name || 'this customer').replace(/&/g, '&amp;').replace(/</g, '&lt;') + ' off this task on ' + h.textContent + '? The other customers stay on it.', 'Take off');
+            if(!okOne) return;
+            const all = lsGet('tasks') || [];
+            const x = all.find(y => y && String(y.id) === String(rec.id));
+            if(!x) return;
+            x.customerIds = (x.customerIds || []).filter(id => String(id) !== String(it.cid));
+            if(!lsSet('tasks', all)) return;
+            try{ if(typeof tasks !== 'undefined') tasks = all; }catch(e){}
+            queueOfficeWork('task', x.id, false);
+            try{ fieldNoteLocalChange(); }catch(e){}
+            acalDraw();
+            showToast('Taken off');
+            return;
+          }
           const ok = await confirmDialog('Take this ' + kinds[k][2] + ' off ' + h.textContent + '? It comes off the route too.', 'Take off');
           if(!ok) return;
           const list = (lsGet(kinds[k][0]) || []).filter(y => !(y && String(y.id) === String(rec.id)));
@@ -22373,7 +22610,9 @@ function showCustomerPane(which){
   // The dates stay centred in the space right of their buttons; the day name
   // on Today's top row goes right against the right edge
   + 'body.left-handed #homeDayHeading{order:2 !important;margin-left:auto !important;text-align:right;}'
-  + 'body.left-handed #voiceModeIndicator{order:1 !important;}';
+  + 'body.left-handed #voiceModeIndicator{order:1 !important;}'
+  // Task tab (Nov 19): Clear left and Save for reuse right; left-handed keeps Save for reuse left
+  + 'body.left-handed #awcSaveTemplate{order:0;}body.left-handed #awcTaskClear{order:1;}';
   document.head.appendChild(st);
 })();
 function applyLeftHanded(){
@@ -25529,7 +25768,7 @@ function buildJobEmailHtml(customer, job, techName){
   const company = (lsGet('companyName') || '').trim() || 'Your pool service';
   const isWO = job.kind === 'work order';
   const num = isWO && job.workOrderNumber ? ' #' + String(job.workOrderNumber).padStart(4, '0') : '';
-  const what = job.kind === 'pool drain' ? drainTitle(job) : fcTitle(job);   // a drain says which (Oct 19)
+  const what = job.kind === 'task' ? (job.title || 'Task') : job.kind === 'pool drain' ? drainTitle(job) : fcTitle(job);   // a drain says which (Oct 19)
   const heading = (isWO ? 'Work order' + num : what) + ' completed';
   const when = job.doneAt ? new Date(job.doneAt) : new Date((job.date || '') + 'T12:00:00');
   const whenText = when.toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'});
@@ -25554,6 +25793,10 @@ function buildJobEmailHtml(customer, job, techName){
     });
   } else {
     rows = '<tr><td style="' + cell + '">' + esc(what) + '</td><td style="' + cell + '"></td></tr>';
+    // A task or Clean & refill: its extra work, ticked (Nov 30)
+    if(job.kind === 'task') (job.doneExtraWork || []).forEach(t=>{
+      rows += '<tr><td style="' + cell + '">' + esc(t) + '</td><td style="' + cell + 'text-align:right;color:#2E8B57;font-weight:700;">\u2713</td></tr>';
+    });
     // A drain: the autofill valve and pump checks (Nov 1)
     if(job.kind === 'pool drain' || job.kind === 'filter clean') (job.doneExtraWork || []).filter(t => DRAIN_CHECKS.indexOf(t) !== -1 || FILTER_CHECKS.indexOf(t) !== -1 || t === FILTER_CHECK_OLD).forEach(t=>{
       rows += '<tr><td style="' + cell + '">' + esc(t) + '</td><td style="' + cell + 'text-align:right;color:#2E8B57;font-weight:700;">\u2713</td></tr>';
@@ -25603,8 +25846,9 @@ function queueJobEmail(customer, job){
   const num = isWO && job.workOrderNumber ? ' #' + String(job.workOrderNumber).padStart(4, '0') : '';
   const q = lsGet('jobEmailsToSend') || [];
   const isDrain = job.kind === 'pool drain';
-  q.push({key: job.kind + ':' + job.id, to: to, customerId: customer.id, kind: isWO ? 'workorder' : isDrain ? 'drain' : 'clean',
-          subject: (isWO ? 'Work order' + num : isDrain ? drainTitle(job) : 'Filter clean') + ' completed \u2014 ' + customer.name,
+  const isTask = job.kind === 'task';
+  q.push({key: job.kind + ':' + job.id, to: to, customerId: customer.id, kind: isWO ? 'workorder' : isDrain ? 'drain' : isTask ? 'email' : 'clean',
+          subject: (isWO ? 'Work order' + num : isDrain ? drainTitle(job) : isTask ? (job.title || 'Task') : 'Filter clean') + ' completed \u2014 ' + customer.name,
           html: buildJobEmailHtml(customer, job, techName),
           photo: isPhotoRef(job.donePhoto) ? job.donePhoto : null,
           photoMore: (job.donePhotoMore || []).filter(isPhotoRef)});

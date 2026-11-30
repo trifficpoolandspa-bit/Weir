@@ -1052,10 +1052,12 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
 
     <!-- Reservice a stop: back on the chosen technician's Today, just for today -->
     <div id="twReserviceOverlay" style="display:none;position:fixed;inset:0;z-index:260;background:rgba(9,32,34,0.5);align-items:center;justify-content:center;padding:20px;">
-      <div style="background:#fff;border-radius:14px;padding:22px;max-width:420px;width:100%;box-shadow:0 14px 44px rgba(0,0,0,0.3);">
+      <div style="background:#fff;border-radius:14px;padding:22px;max-width:420px;width:100%;max-height:92vh;overflow-y:auto;box-shadow:0 14px 44px rgba(0,0,0,0.3);">
         <h2 id="twReserviceHeading" style="font-size:18px;margin:0 0 4px;">Reservice</h2>
         <p id="twReserviceIntro" style="font-size:12.5px;color:var(--muted);margin:0 0 14px;"></p>
+        <div class="field"><label>Date</label><input type="date" id="twReserviceDate"></div>
         <div class="field"><label>Technician</label><select id="twReserviceTech"></select></div>
+        <div class="field" id="twReserviceRp" style="display:none;"></div>
         <button class="btn btn-primary" id="twReserviceGo" type="button" style="width:100%;">Reservice</button>
         <button class="btn btn-ghost" id="twReserviceCancel" type="button" style="width:100%;margin-top:8px;">Cancel</button>
       </div>
@@ -10742,10 +10744,11 @@ function pdEditMany(cids){
   box.querySelector('[data-save]').addEventListener('click', ()=>{
     const raw = String(price.value || '').replace(/[$,\s]/g, '');
     if(raw && !(Number(raw) >= 0)){ showToast('The price needs to be a number'); price.focus(); return; }
+    const oldGaps = {};
     list.forEach(c=>{
       if(selfBox.dataset.touched){ if(selfBox.checked) c.drainsSelf = true; else delete c.drainsSelf; }
       if(ovBox.dataset.touched) c.drainOvernight = !!ovBox.checked;
-      if(clean.value !== 'keep' && Number(clean.value)) c.drainCleanDays = Number(clean.value);
+      if(clean.value !== 'keep' && Number(clean.value)){ oldGaps[c.id] = pdCleanDays(c); c.drainCleanDays = Number(clean.value); }
       // Every body of water gets the new settings
       if(every.value !== 'keep'){
         const m = Number(every.value) || 0;
@@ -10761,7 +10764,7 @@ function pdEditMany(cids){
     saveCustomers();
     close();
     drainPicked.clear();
-    const did = pdApplyDrainSettings(list.map(c => c.id));
+    const did = pdApplyDrainSettings(list.map(c => c.id), oldGaps);
     renderPoolDrains();
     showToast('Saved for ' + n + ' customers' + (did ? ' \u2014 ' + did : ''));
   });
@@ -10822,8 +10825,18 @@ function pdDropRefill(entryIds){
   try{ renderTaskList(); }catch(e){}
   return gone.size;
 }
-function pdShiftRefill(entryId, fromIso, toIso){
-  const list = pdRefillTasks([entryId]);
+function pdShiftRefill(entryId, fromIso, toIso, onlyFollowing){
+  let list = pdRefillTasks([entryId]);
+  // Done by the program on its own (Nov 19), not by a person pressing Move: a Clean & refill
+  // moves only if it is still exactly where the old drain day put it. One already placed by
+  // hand, or already moved, is left alone. (Moving it twice is how a refill placed on Dec 1
+  // ended up on Dec 11.)
+  if(onlyFollowing){
+    const ent = pdCal().find(x => x && x.id === entryId);
+    const c = ent ? customers.find(x => x && x.id === ent.customerId) : null;
+    const was = pdAddDays(fromIso, pdEntryCleanDays(ent, c));
+    list = list.filter(t => t.date === was);
+  }
   if(!list.length) return;
   const days = Math.round((new Date(toIso + 'T12:00:00') - new Date(fromIso + 'T12:00:00')) / 86400000);
   list.forEach(t => { t.date = pdAddDays(t.date, days); });
@@ -10867,7 +10880,7 @@ function pdAfterScheduled(entries){
 //  - Overnight drain off: their Clean & refill days come off
 //  - Cleaning day changed: each Clean & refill moves to its drain's day plus the new gap
 // Returns a short sentence for the toast, or '' when nothing upcoming changed.
-function pdApplyDrainSettings(cids){
+function pdApplyDrainSettings(cids, oldGaps){
   const today = pdToday();
   const nice = d => new Date(d + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'});
   let removed = 0, dropped = 0, made = 0, moved = 0;
@@ -10899,7 +10912,10 @@ function pdApplyDrainSettings(cids){
       const want = pdAddDays(e.date, pdEntryCleanDays(e, c));
       const t = pdRefillTasks([e.id])[0];
       if(t){
-        if(t.date !== want){ t.date = want; moved++; }
+        // An existing Clean & refill moves only when the Cleaning day was just changed (oldGaps has this
+        // customer), and only if it is still on the spot the old Cleaning day gave it (Nov 19). Any
+        // other setting saved (price, how often, Overnight) leaves its day alone.
+        if(oldGaps && oldGaps[cid] !== undefined && !(Number(e.cleanDays) >= 1) && t.date !== want && t.date === pdAddDays(e.date, oldGaps[cid])){ t.date = want; moved++; }
         t.photoRequired = pdCustCleanPhoto(c);
       } else if(want >= today && !e.refillMade && !tasks.some(x => x && x.id === 'task_refill_' + e.id)){
         // Not one taken off by hand (Nov 14): that drain's mark says it was made once, and it stays off
@@ -11031,7 +11047,7 @@ function calFollowRoute(){
       e.date = to;
       const own = String((customers.find(c => c && c.id === e.customerId) || {}).technicianId || '');
       if(mine[0].technicianId && String(mine[0].technicianId) !== own) e.technicianId = mine[0].technicianId;
-      try{ pdShiftRefill(e.id, from, to); }catch(err){}
+      try{ pdShiftRefill(e.id, from, to, true); }catch(err){}
       calChanged = true; changes++;
     });
     // A drain on the route with no calendar day of its own (made again from Serviced)
@@ -11514,7 +11530,7 @@ function openDrainHistory(c){
   cleanSel.addEventListener('change', async ()=>{
     let k = Number(cleanSel.value);
     if(cleanSel.value === 'custom') k = await pdAskCleanDays(pdCleanDays(c));
-    if(k){ c.drainCleanDays = k; saveCustomers(); const did = pdApplyDrainSettings([c.id]); showToast(displayName(c.name) + ': cleaning ' + pdDayWord(k).toLowerCase() + (did ? ' \u2014 ' + did : '')); }
+    if(k){ const oldGap = pdCleanDays(c); c.drainCleanDays = k; saveCustomers(); const did = pdApplyDrainSettings([c.id], {[c.id]: oldGap}); showToast(displayName(c.name) + ': cleaning ' + pdDayWord(k).toLowerCase() + (did ? ' \u2014 ' + did : '')); }
     drawClean();
   });
   const every = overlay.querySelector('#pdhEvery');
@@ -12342,7 +12358,7 @@ function pdAddToDay(cids){ pdScheduleCustomers(cids); }
 function pdDayJobs(iso){
   const name = id => { const c = customers.find(x => x && String(x.id) === String(id)); return c ? displayName(c.name) : 'Customer'; };
   const tech = id => technicianNameById(id) || '';
-  const out = {PD: [], FC: [], WO: [], TK: []};
+  const out = {PD: [], CR: [], FC: [], WO: [], TK: []};
   pdCal().forEach(e=>{
     if(!e || e.date !== iso) return;
     const c = customers.find(x => x && x.id === e.customerId);
@@ -12359,11 +12375,11 @@ function pdDayJobs(iso){
   (typeof tasks !== 'undefined' ? tasks : []).forEach(t=>{
     if(!t || t.reopened || t.date !== iso) return;
     const ids = (t.customerIds || []).length ? t.customerIds : [''];
-    ids.forEach(cid => out.TK.push({who: cid ? name(cid) : (t.title || 'Task'), what: cid ? (t.title || '') : '', tech: tech(t.technicianId)}));
+    ids.forEach(cid => (calIsRefill(t) ? out.CR : out.TK).push({who: cid ? name(cid) : (t.title || 'Task'), what: cid ? (t.title || '') : '', tech: tech(t.technicianId)}));
   });
   return out;
 }
-var PD_DAY_KINDS = [['PD', 'Drains'], ['FC', 'Filter cleans'], ['WO', 'Work orders'], ['TK', 'Tasks']];
+var PD_DAY_KINDS = [['PD', 'Drains'], ['CR', 'Clean & refill'], ['FC', 'Filter cleans'], ['WO', 'Work orders'], ['TK', 'Tasks']];
 // The card under a hovered day; null hides it
 function pdDayTip(anchor, iso, jobs){
   let tip = document.getElementById('dayJobsTip');
@@ -12775,7 +12791,7 @@ function calClockSvg(size){
 // clean gold, drain blue, work order grey, task green
 const CAL_JOB_COLOURS = {FC: ['#FBF1DD', '#8A5E0B'], PD: ['#C3DEF3', '#174C78'], CR: ['#8EC5F5', '#0D3A66'], WO: ['#E9EEF0', '#3E5560'], TK: ['#C9EBC3', '#24601F']};
 // Clean & refill: the second day of an overnight drain, bright sky blue (Nov 1)
-function calIsRefill(t){ return !!(t && (t.refillOf || /^clean\s*&\s*refill$/i.test(String(t.title || '').trim()))); }
+function calIsRefill(t){ return !!(t && (t.refillOf || /^clean\s*(?:&amp;|&|and)\s*refill\b/i.test(String(t.title || '').trim()))); }
 const CAL_STATE_COLOURS = {done: '#2E8B57', app: '#C68A17', '': '#8A9795'};
 if(CB_ON){ Object.assign(CAL_JOB_COLOURS, CB_JOB); Object.assign(CAL_STATE_COLOURS, CB_STATE); }
 function calStateDot(state){
@@ -13383,7 +13399,9 @@ function openWorkCalendar(startDay, stayHere){
     if(n) counts.push(n + (n === 1 ? ' filter clean' : ' filter cleans'));
     if(on.pd.length) counts.push(on.pd.length + (on.pd.length === 1 ? ' drain' : ' drains'));
     if(on.wo.length) counts.push(on.wo.length + (on.wo.length === 1 ? ' work order' : ' work orders'));
-    if(on.tk.length) counts.push(on.tk.length + (on.tk.length === 1 ? ' task' : ' tasks'));
+    { const cr = on.tk.filter(t => calIsRefill(t)).length, tk = on.tk.length - cr;
+      if(cr) counts.push(cr + ' Clean & refill');
+      if(tk) counts.push(tk + (tk === 1 ? ' task' : ' tasks')); }
     phL.children[1].textContent = (counts.length ? counts.join(' · ') : 'Nothing on this day yet') + (sel < twLocalISO(new Date()) ? ' · A past day: nothing can be scheduled on it' : '');
     ph.appendChild(phL);
     const btns = document.createElement('div');
@@ -13930,8 +13948,8 @@ function openWorkCalendar(startDay, stayHere){
         // A bin (Oct 19): this task off the app and off the day
         const tkBin = binBtn('Take off this day', async ()=>{
           const ok = await confirmDialog(t.done
-            ? 'Delete the finished task "' + (t.title || 'Task') + '"? It comes off the calendar and out of their jobs.'
-            : 'Take the task "' + (t.title || 'Task') + '" off this day? It comes off the app too.', t.done ? 'Delete' : 'Take off');
+            ? 'Delete the finished ' + (calIsRefill(t) ? 'Clean & refill' : 'task "' + (t.title || 'Task') + '"') + '? It comes off the calendar and out of their jobs.'
+            : 'Take ' + (calIsRefill(t) ? 'the Clean & refill' : 'the task "' + (t.title || 'Task') + '"') + ' off this day? It comes off the app too.', t.done ? 'Delete' : 'Take off');
           if(!ok) return;
           tasks = tasks.filter(x => !(x && x.id === t.id));
           saveTasks();
@@ -13942,7 +13960,7 @@ function openWorkCalendar(startDay, stayHere){
         // Move (Nov 1): this task to another day; the app follows
         if(t.done) row.appendChild(tkBin);
         else row.appendChild(actCell(moveBtn({
-          name: cs.length ? cs.map(c => displayName(c.name)).join(', ') : (t.title || 'Task'), what: 'Task' + (cs.length && t.title ? ': ' + t.title : ''), techId: t.technicianId || '',
+          name: cs.length ? cs.map(c => displayName(c.name)).join(', ') : (t.title || 'Task'), what: calIsRefill(t) ? 'Clean & refill' : 'Task' + (cs.length && t.title ? ': ' + t.title : ''), techId: t.technicianId || '',
           onMove: (iso, tech)=>{
             const it = tasks.find(x => x && x.id === t.id); if(!it) return;
             it.date = iso;
@@ -14117,7 +14135,7 @@ function openWorkCalendar(startDay, stayHere){
     saveTasks();
     try{ renderTaskList(); }catch(e){}
     draw();
-    showToast((t.title || 'Task') + ': ' + (want === 'done' ? 'done' : want === 'app' ? 'in the app' : 'not in app'));
+    showToast((t.title || (calIsRefill(t) ? 'Clean & refill' : 'Task')) + ': ' + (want === 'done' ? 'done' : want === 'app' ? 'in the app' : 'not in app'));
   }
   // The picked days' filter cleans and drains to the app
   function pushDays(days){
@@ -18976,7 +18994,7 @@ function renderTaskList(){
       tasks = tasks.filter(x => x.id !== t.id);
       saveTasks();
       renderTaskList();
-      showToast('Task deleted');
+      showToast(calIsRefill(t) ? 'Clean & refill deleted' : 'Task deleted');
     });
     head.appendChild(delBtn);
 
@@ -19031,7 +19049,7 @@ document.getElementById('btnSaveTask').addEventListener('click', ()=>{
     saveTasks();
     clearTaskForm();
     renderTaskList();
-    showToast('Task updated');
+    showToast((calIsRefill({title: title}) ? 'Clean & refill' : 'Task') + ' updated');
     return;
   }
 
@@ -19104,11 +19122,11 @@ document.getElementById('btnSaveTask').addEventListener('click', ()=>{
     document.getElementById('wcType').value = 'Task';
     wcView = 'current';
     applyWorkOrderType();
-    showToast('Task saved \u2014 ' + dates.length + (dates.length === 1 ? ' date' : ' dates') + ' on ' + who);
+    showToast((calIsRefill({title: title}) ? 'Clean & refill' : 'Task') + ' saved \u2014 ' + dates.length + (dates.length === 1 ? ' date' : ' dates') + ' on ' + who);
     return;
   }
   showToast(dates.length === 1
-    ? 'Task added to ' + who
+    ? (calIsRefill({title: title}) ? 'Clean & refill' : 'Task') + ' added to ' + who
     : 'Added ' + dates.length + ' times to ' + who + ', every ' + repeatWords(everyDays));
 });
 
@@ -21194,7 +21212,7 @@ function wcVisitEditor(kind, id, onSaved, onCancel){
   let lines = null, notes = null, title = null, details = null;
   if(isTask){
     title = document.createElement('input'); title.value = item.title || '';
-    panel.appendChild(field('Task', title));
+    panel.appendChild(field(calIsRefill(item) ? 'Clean & refill' : 'Task', title));
     details = document.createElement('textarea'); details.rows = 3; details.value = item.details || '';
     panel.appendChild(field('Details', details));
   } else {
@@ -21423,7 +21441,7 @@ function renderCurrentList(kind){
     else if(kind !== 'Quote' && !(r.groupLeft > 1)){
       // A single one opens underneath to change it (Oct 19); pressed again it closes
       row.style.cursor = 'pointer';
-      row.title = kind === 'Task' ? 'Change this task' : 'Change this work order';
+      row.title = kind === 'Task' ? (calIsRefill({title: r.what}) ? 'Change this Clean & refill' : 'Change this task') : 'Change this work order';
       if(wcCurOpen === r.id){
         row.style.background = 'var(--teal-pale)';
         row.style.borderRadius = '10px 10px 0 0';
@@ -21559,7 +21577,7 @@ function renderCurrentList(kind){
         edit.className = 'btn btn-ghost';
         edit.style.cssText = 'width:auto;padding:5px 10px;font-size:12px;';
         edit.textContent = 'Edit';
-        edit.title = kind === 'Task' ? 'Change this task' : 'Change this work order';
+        edit.title = kind === 'Task' ? (calIsRefill({title: r.what}) ? 'Change this Clean & refill' : 'Change this task') : 'Change this work order';
         edit.addEventListener('click', e => { e.stopPropagation(); openCurrentForEditing(kind, r); });
         acts.appendChild(edit);
       }
@@ -21596,7 +21614,7 @@ function renderCurrentList(kind){
         all.className = 'btn btn-ghost';
         all.style.cssText = 'width:auto;padding:5px 10px;font-size:12px;color:var(--rust);border-color:#EFC9BC;';
         all.textContent = 'Remove all ' + r.groupLeft;
-        all.title = kind === 'Task' ? 'Every date still to come in this repeating task' : 'Every visit still to come for this work order';
+        all.title = kind === 'Task' ? (calIsRefill({title: r.what}) ? 'Every date still to come in this repeating Clean & refill' : 'Every date still to come in this repeating task') : 'Every visit still to come for this work order';
         all.addEventListener('click', async ()=>{
           const ok = await confirmDialog('Take all ' + r.groupLeft + (kind === 'Task' ? ' remaining dates of \u201c' + r.what + '\u201d' : ' remaining visits of this work order') + ' off the routes?', 'Remove all ' + r.groupLeft);
           if(!ok) return;
@@ -22937,7 +22955,11 @@ function fillQuoteEmailForm(q){
     const sample = {name: 'Sample Customer', address: '123 Example St'};
     const items = [{description: 'Acid wash', qty: 1, price: 250}, {description: 'Filter clean', qty: 2, price: 85}];
     const html = quoteEmailHtml(sample, 'Quote', new Date().toLocaleDateString(undefined, {month:'long', day:'numeric', year:'numeric'}),
-      items, 420, 'Notes you add to an estimate appear here.', quoteEmailFormValues());
+      items, 420, 'Notes you add to an estimate appear here.', quoteEmailFormValues(), (()=>{
+        // A sample answer link (Nov 18): the Approve, Decline, Download and Send a message buttons show, none can be pressed
+        const t = '0123456789abcdef0123456789abcdef'; quoteCanDownload[t] = true;
+        return new URL('quote-response.html', location.href).href.split('?')[0] + '?s=sample&t=' + t;
+      })());
     const view = document.createElement('div');
     view.style.cssText = 'position:fixed;inset:0;z-index:330;background:rgba(9,32,34,0.55);display:flex;align-items:center;justify-content:center;padding:18px;';
     const card = document.createElement('div');
@@ -22954,7 +22976,7 @@ function fillQuoteEmailForm(q){
     view.appendChild(card);
     document.body.appendChild(view);
     const doc = frame.contentDocument || frame.contentWindow.document;
-    doc.open(); doc.write(html); doc.close();
+    doc.open(); doc.write(quoteHtmlForLook(html)); doc.close();
     const done = ()=>{ if(view.parentNode) view.remove(); };
     shut.addEventListener('click', done);
   });
@@ -23487,12 +23509,12 @@ function qoEntriesFor(customerId){
   Object.keys(taskSeries).forEach(sid=>{
     const list = taskSeries[sid].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
     if(list.length < 2){ delete taskSeries[sid]; return; }
-    out.push({key: 'ts:' + sid, kind: 'series', of: 'task', items: list, tag: 'Task',
+    out.push({key: 'ts:' + sid, kind: 'series', of: 'task', items: list, tag: calIsRefill(list[0]) ? 'Clean & refill' : 'Task', shown: calIsRefill(list[0]) ? 'refill' : '',
       title: (list[0].title || 'Task') + ' \u00b7 ' + list.length + ' scheduled', done: false,
       date: list[0].date ? list[0].date + 'T12:00:00' : ''});
   });
   myTasks.filter(t => !(t.seriesId && !t.done && taskSeries[t.seriesId])).forEach(t=>{
-    out.push({key: 'tk:' + t.id, kind: 'task', t: t, tag: 'Task', title: t.title || '',
+    out.push({key: 'tk:' + t.id, kind: 'task', t: t, tag: calIsRefill(t) ? 'Clean & refill' : 'Task', shown: calIsRefill(t) ? 'refill' : '', title: t.title || '',
       done: !!t.done, date: t.done && t.doneAt ? t.doneAt : (t.date ? t.date + 'T12:00:00' : (t.createdAt || ''))});
   });
   return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -23666,7 +23688,7 @@ function qoJobInfo(item){
     done(f);
   } else {
     const t = item.t;
-    info.title = 'Task' + (t.title ? ': ' + t.title : '');
+    info.title = calIsRefill(t) ? 'Clean & refill' : 'Task' + (t.title ? ': ' + t.title : '');
     if(t.date) info.lines.push('Scheduled for ' + when(t.date));
     if(!t.done && tech(t.technicianId)) info.lines.push('Technician: ' + tech(t.technicianId));
     if(t.details) info.sections.push(['Details', t.details]);
@@ -24071,12 +24093,35 @@ function qoBodyInner(item, customerId){
   }
   // A task
   const t = item.t;
-  const doc = qoDoc('Task', [t.title || '', t.date ? 'Scheduled for ' + when(t.date) : '',
+  const doc = qoDoc(calIsRefill(t) ? 'Clean & refill' : 'Task', [calIsRefill(t) ? '' : (t.title || ''), t.date ? 'Scheduled for ' + when(t.date) : '',
     t.done && t.doneAt ? qoDoneRow('Completed', when(t.doneAt), t.doneBy ? (tech(t.doneBy) || 'a technician') : '', t.doneDurationMs) : '',
     !t.done && tech(t.technicianId) ? 'Technician: ' + tech(t.technicianId) : ''], !t.done, complete);
   if(t.details) qoSection(doc, 'Details', qoNotes(t.details));
   if(Array.isArray(t.doneExtraWork) && t.doneExtraWork.length) qoSection(doc, 'Extra work done', qoNotes(t.doneExtraWork.join(', ')));
   if(t.doneNotes) qoSection(doc, 'Technician\u2019s notes', qoNotes(t.doneNotes));
+  // The photos taken on the phone (Nov 30), full size when pressed, like a work order's
+  const taskShots = [t.donePhoto].concat(t.donePhotoMore || []).filter(Boolean);
+  if(t.done && taskShots.length){
+    const wrap = document.createElement('div');
+    wrap.className = 'report-photos';
+    const wait = document.createElement('span');
+    wait.style.cssText = 'font-size:12.5px;color:var(--muted);';
+    wait.textContent = 'Loading the photo\u2026';
+    wrap.appendChild(wait);
+    qoSection(doc, taskShots.length > 1 ? 'Photos' : 'Photo', wrap);
+    Promise.all(taskShots.map(r => resolvePhoto(r))).then(list=>{
+      const srcs = list.filter(Boolean);
+      if(!srcs.length){ wait.textContent = 'The photos haven\u2019t reached the office yet. They come with the technician\u2019s next sync.'; return; }
+      wrap.innerHTML = '';
+      const shown = srcs.map((src, i) => [srcs.length > 1 ? 'Photo ' + (i + 1) : 'Photo', src]);
+      srcs.forEach((src, i)=>{
+        const img = document.createElement('img');
+        img.src = src; img.alt = 'Photo ' + (i + 1);
+        img.addEventListener('click', ()=> openPhotoWindow(shown, fmtDate(t.doneAt || ((t.date || '') + 'T12:00:00'))));
+        wrap.appendChild(img);
+      });
+    });
+  }
   return doc;
 }
 
@@ -24223,7 +24268,7 @@ function qoRemove(item, customerId){
 }
 async function qoDelete(item, customerId){
   if(item.kind === 'series'){
-    const ok = await confirmDialog('Delete all ' + item.items.length + ' scheduled visits of this ' + (item.of === 'task' ? 'task' : 'work order')
+    const ok = await confirmDialog('Delete all ' + item.items.length + ' scheduled visits of this ' + (item.of === 'task' ? (calIsRefill(item.items[0]) ? 'Clean & refill' : 'task') : 'work order')
       + '? They come off the routes and WorkCenter too. Finished ones stay.', 'Delete all');
     if(!ok) return;
     qoRemove(item, customerId);
@@ -24233,7 +24278,7 @@ async function qoDelete(item, customerId){
     return;
   }
   const what = item.kind === 'quote' ? 'quote' : item.kind === 'workorder' ? 'work order'
-    : item.kind === 'clean' ? 'filter clean' : item.kind === 'drain' ? String(item.tag || 'pool drain').toLowerCase() : 'task';
+    : item.kind === 'clean' ? 'filter clean' : item.kind === 'drain' ? String(item.tag || 'pool drain').toLowerCase() : (item.t && calIsRefill(item.t) ? 'clean & refill' : 'task');
   if(item.done && (item.kind === 'workorder' && item.j || item.kind === 'clean' || item.kind === 'drain')){
     // A finished one goes everywhere, as its report's own Delete does
     return deleteWorkOrderVisit(customerId, item.kind === 'clean' ? Object.assign({}, item.f, {_clean: true})
@@ -24558,9 +24603,11 @@ function renderCustomerWorkOrders(customerId, fromSync){
     const TAG_COLOURS = {quote: ['#F1E8F3', '#6B3E78'], workorder: ['#E9EEF0', '#3E5560'],
       clean: ['#FBF1DD', '#8A5E0B'], task: ['#C9EBC3', '#24601F'],
       // Pool drains in the app's sky blue (Oct 15)
-      drain: ['#C3DEF3', '#174C78']};
-    if(CB_ON){ TAG_COLOURS.workorder = CB_JOB.WO; TAG_COLOURS.clean = CB_JOB.FC; TAG_COLOURS.task = CB_JOB.TK; TAG_COLOURS.drain = CB_JOB.PD; }
-    const tc = TAG_COLOURS[item.kind === 'series' ? item.of : item.kind] || ['var(--teal-pale)', 'var(--ink)'];
+      drain: ['#C3DEF3', '#174C78'],
+      // Clean & refill is its own kind, never a task (Nov 17), in the app's colours
+      refill: ['#8EC5F5', '#0D3A66']};
+    if(CB_ON){ TAG_COLOURS.refill = CB_JOB.CR; TAG_COLOURS.workorder = CB_JOB.WO; TAG_COLOURS.clean = CB_JOB.FC; TAG_COLOURS.task = CB_JOB.TK; TAG_COLOURS.drain = CB_JOB.PD; }
+    const tc = TAG_COLOURS[item.shown || (item.kind === 'series' ? item.of : item.kind)] || ['var(--teal-pale)', 'var(--ink)'];
     const tag = document.createElement('span');
     tag.style.cssText = "font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:600;white-space:nowrap;"
       + 'letter-spacing:0.07em;text-transform:uppercase;padding:3px 7px;border-radius:6px;'
@@ -29540,7 +29587,7 @@ function twJobsFor(techId, iso){
   (tasks || []).filter(t => t && t.date === iso && mine(t) && !jobCustomerGone(t)).forEach(t=>{
     const ids = (t.customerIds || []).length ? t.customerIds.filter(id => customers.some(c => c && String(c.id) === String(id))) : [''];
     ids.forEach(cid=>{
-      out.push({key: 'tk:' + t.id, label: '\ud83d\udccb Task', kind: 'task', title: t.title || '', customerId: cid,
+      out.push({key: 'tk:' + t.id, label: calIsRefill(t) ? '\ud83d\udccb Clean & refill' : '\ud83d\udccb Task', shown: calIsRefill(t) ? 'clean refill' : '', kind: 'task', title: t.title || '', customerId: cid,
         done: !!t.done, doneAt: t.doneAt, placeAfter: t.placeAfter, reservice: !!t.reservice});
     });
   });
@@ -29552,6 +29599,7 @@ function twJobColours(kind){
   return kind === 'task' ? ['#C9EBC3', '#24601F']
     : kind === 'filter clean' ? ['#FBF1DD', '#8A5E0B']
     : kind === 'pool drain' ? ['#C3DEF3', '#174C78']
+    : kind === 'clean refill' ? ['#8EC5F5', '#0D3A66']
     : ['#E9EEF0', '#3E5560'];
 }
 // Reschedule a job on Today's Route (Nov 10): the same Move window the calendar uses,
@@ -29566,7 +29614,8 @@ function twJobReschedule(job, c){
   else if(job.kind === 'pool drain') cur = (lsGet('scheduledPoolDrains') || []).find(x => x && String(x.id) === id);
   else cur = (tasks || []).find(x => x && String(x.id) === id);
   if(!cur){ showToast('This job is no longer here'); return; }
-  const what = job.kind === 'task' ? 'Task' + (job.title ? ': ' + job.title : '')
+  const what = job.shown === 'clean refill' ? 'Clean & refill'
+    : job.kind === 'task' ? 'Task' + (job.title ? ': ' + job.title : '')
     : job.kind === 'work order' ? 'Work order' + (job.title ? ': ' + job.title : '')
     : String(job.label || job.kind).replace(/^[^A-Za-z]+/, '');
   const opts = {name: who, what: what, fromIso: cur.date || twDateISO, techId: cur.technicianId || '', after: done};
@@ -29646,8 +29695,9 @@ function twJobRow(job, withCustomer){
   name.className = 'tw-name';
   // The customer's name first, then what the job is in a small tag, in the
   // app's colour for that kind of job (Oct 11)
-  const [pale, ink] = twJobColours(job.kind);
+  const [pale, ink] = twJobColours(job.shown || job.kind);
   row.classList.add('tw-job');
+  row.dataset.jobKey = twJobAppKey(job);
   row.style.setProperty('--tw-job-bg', 'color-mix(in srgb, ' + pale + ' 45%, #fff)');
   name.textContent = c ? displayName(c.name) : 'No customer';
   const tag = document.createElement('span');
@@ -29762,7 +29812,11 @@ function renderTechRouteWeb(){
   if(!list.length && !jobs.length){ box.innerHTML = emptyState('No customers on this day.'); return; }
   // Where each job sits (Oct 23): after the stop the office chose, or under
   // its own customer
-  const under = j => jobPlacedUnder(j, onRoute);
+  // A job put after another job (Nov 17) sits straight after it; the phone saves it as job:<its key>
+  const byKey = new Map(jobs.map(j => [twJobAppKey(j), j]));
+  const jobAfter = j => (typeof j.placeAfter === 'string' && j.placeAfter.indexOf('job:') === 0
+    && byKey.has(j.placeAfter.slice(4)) && byKey.get(j.placeAfter.slice(4)) !== j) ? j.placeAfter.slice(4) : null;
+  const under = j => jobAfter(j) ? 'after-job' : jobPlacedUnder(j, onRoute);
   jobs.filter(j => under(j) === '').forEach(j => box.appendChild(twJobRow(j, !onRoute.has(String(j.customerId)))));
   list.forEach((c, i)=>{
     const served = twServicedOn(c, twDateISO);
@@ -29859,6 +29913,22 @@ function renderTechRouteWeb(){
     else box.appendChild(row);
   });
   tail.filter(j => !(j.done && stamp(j.doneAt) !== null)).forEach(j => box.appendChild(twJobRow(j, true)));
+  // Jobs placed after another job, once that one is on the list (a chain works too)
+  let waiting = jobs.filter(j => jobAfter(j));
+  for(let pass = 0; pass < 4 && waiting.length; pass++){
+    waiting = waiting.filter(j=>{
+      const key = jobAfter(j);
+      const target = Array.from(box.children).find(r => r.dataset.jobKey === key);
+      if(!target) return true;
+      const row = twJobRow(j, !onRoute.has(String(j.customerId)));
+      row.dataset.afterKey = key;
+      let anchor = target;
+      while(anchor.nextElementSibling && anchor.nextElementSibling.dataset.afterKey === key) anchor = anchor.nextElementSibling;
+      anchor.after(row);
+      return false;
+    });
+  }
+  waiting.forEach(j => box.appendChild(twJobRow(j, true)));
 }
 
 // Takes away a one-off move onto this day, so they're back on their usual
@@ -29876,6 +29946,182 @@ async function twUndoMove(c){
   showToast(displayName(c.name) + ' back on their usual day');
 }
 
+function makeRoutePlaceNow(o){
+  const st = {assigned: undefined, pending: undefined};
+  const el = () => document.getElementById(o.host);
+  const esc2 = t => String(t == null ? '' : t).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
+  const ctx = ()=>{
+    if(o.active && !o.active()) return {off: true};
+    const techs = o.techIds(), iso = o.date(), cids = o.customerIds();
+    if(!iso || !techs.length) return {off: true};
+    if(techs.length > 1) return {note: 'With more than one technician, the job goes under its customer on each route.'};
+    if(cids.length > 1) return {note: 'With more than one customer, each goes under its own customer.'};
+    return {techId: techs[0], iso: iso, own: cids[0] || '', stops: o.stopsFor(techs[0], iso) || []};
+  };
+  function draw(){
+    const host = el();
+    if(!host) return;
+    const c = ctx();
+    if(c.off){ host.style.display = 'none'; host.innerHTML = ''; return; }
+    host.style.display = '';
+    // Redrawn in place (Nov 2): the list keeps its own scroll and the page
+    // stays exactly where it is
+    const oldBox = host.querySelector('.rp-box');
+    const keepBoxTop = oldBox ? oldBox.scrollTop : 0;
+    const keepY = window.scrollY;
+    const keepH = host.offsetHeight;
+    if(keepH) host.style.minHeight = keepH + 'px';
+    const settle = ()=>{
+      const nb = host.querySelector('.rp-box');
+      // A new technician, day or customer (or the first look): the list opens
+      // on where the job is in the route already (Nov 2); otherwise it stays put
+      const key = [c.techId, c.iso, c.own].join('|');
+      const fresh = !oldBox || st.lastKey !== key;
+      st.lastKey = key;
+      if(nb){
+        const job = nb.querySelector('.rp-job');
+        if(fresh && job) nb.scrollTop = Math.max(0, job.offsetTop - nb.offsetTop - nb.clientHeight / 2 + job.offsetHeight / 2);
+        else nb.scrollTop = keepBoxTop;
+      }
+      host.style.minHeight = '';
+      if(Math.abs(window.scrollY - keepY) > 1) window.scrollTo(0, keepY);
+    };
+    if(c.note){
+      st.pending = undefined;
+      host.innerHTML = '<label>Where in the route</label><div class="rp-note">' + esc2(c.note) + '</div>';
+      settle();
+      return;
+    }
+    const ids = c.stops.map(s => String(s.id));
+    const ok = v => typeof v === 'string' && (v === '' || ids.indexOf(v) !== -1);
+    if(st.pending !== undefined && !ok(st.pending)) st.pending = undefined;
+    // Where it shows: tapped, else assigned, else under its own customer
+    const ownAt = c.own && ids.indexOf(String(c.own)) !== -1 ? String(c.own) : null;
+    const shown = st.pending !== undefined ? st.pending : (ok(st.assigned) ? st.assigned : ownAt);
+    const dayText = new Date(c.iso + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'});
+    host.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px;">'
+      + '<label style="margin:0;">Where in ' + esc2(o.techName(c.techId)) + '’s route</label>'
+      + '<span style="font-size:12px;color:var(--muted);white-space:nowrap;">' + esc2(dayText) + ' · ' + c.stops.filter(x => !x.isJob).length + (c.stops.filter(x => !x.isJob).length === 1 ? ' stop' : ' stops') + '</span></div>'
+      + '<div class="rp-box"></div><div class="rp-foot"></div>';
+    const box = host.querySelector('.rp-box');
+    const jobRow = ()=>{
+      const j = document.createElement('div');
+      j.className = 'rp-job' + (st.pending !== undefined ? ' pending' : '');
+      j.innerHTML = '<span>' + esc2(o.label()) + '</span><span>' + (st.pending !== undefined ? 'not assigned yet' : 'here') + '</span>';
+      return j;
+    };
+    const gap = after=>{
+      const g = document.createElement('div');
+      g.className = 'rp-gap';
+      g.title = 'Put it here';
+      g.addEventListener('click', e=>{
+        e.stopPropagation(); e.preventDefault();
+        // A tap puts it there (Nov 2): no Assign to press. Back under its
+        // own customer counts as no place chosen.
+        st.pending = undefined;
+        st.assigned = after === ownAt ? undefined : after;
+        draw();
+      });
+      return g;
+    };
+    if(shown === '') box.appendChild(jobRow()); else box.appendChild(gap(''));
+    let stopNo = 0;
+    c.stops.forEach((s, i)=>{
+      const r = document.createElement('div');
+      r.className = 'rp-stop';
+      if(s.isJob){
+        // Another job that day: a line of its own to put this one after
+        r.innerHTML = '<span class="rp-num" style="visibility:hidden;">0</span><div style="min-width:0;font-size:13px;color:var(--gold);font-weight:700;">' + esc2(s.name) + '</div>';
+      } else {
+        stopNo++;
+        r.innerHTML = '<span class="rp-num">' + stopNo + '</span><div style="min-width:0;"><div>' + esc2(o.nameOf(s)) + '</div><div class="rp-addr">'
+          + esc2(s.address || 'No address on file') + '</div></div>'
+          + (String(s.id) === String(c.own) ? '<span class="rp-own">its customer</span>' : '');
+      }
+      box.appendChild(r);
+      if(shown === String(s.id)) box.appendChild(jobRow()); else box.appendChild(gap(String(s.id)));
+    });
+    if(shown === null) box.appendChild(jobRow());
+    const foot = host.querySelector('.rp-foot');
+    const after = v => v === '' ? 'at the start of the route' : 'after ' + o.nameOf(c.stops.find(s => String(s.id) === v) || {});
+    if(ok(st.assigned)){
+      foot.innerHTML = '<div class="rp-done">✓ Goes ' + esc2(after(st.assigned)) + '</div>'
+        + (ownAt ? '<button type="button" class="btn btn-ghost" data-rp-own style="width:auto;margin-top:6px;padding:5px 10px;font-size:12px;">Put it under its customer</button>' : '');
+      const own = foot.querySelector('[data-rp-own]');
+      if(own) own.addEventListener('click', e=>{ e.stopPropagation(); st.assigned = undefined; draw(); });
+    } else {
+      foot.innerHTML = '<div class="rp-note">' + (ownAt ? 'It goes under its customer. ' : (c.own ? 'Its customer isn’t on this route that day, so it goes at the end. ' : 'It goes at the end. '))
+        + 'Tap a gap to put it somewhere else.</div>';
+    }
+    settle();
+  }
+  return {
+    refresh: draw,
+    // The place to save: only an assigned one, and only for one technician and one customer
+    value: ()=>{ const c = ctx(); return (!c.off && !c.note && typeof st.assigned === 'string') ? st.assigned : undefined; },
+    unassigned: ()=> st.pending !== undefined && !!el() && !!el().querySelector('[data-rp-assign]'),
+    assignBtn: ()=> el() && el().querySelector('[data-rp-assign]'),
+    set: v=>{ st.assigned = typeof v === 'string' ? v : undefined; st.pending = undefined; st.lastKey = undefined; draw(); },
+    reset: ()=>{ st.assigned = undefined; st.pending = undefined; draw(); }
+  };
+}
+
+// The key the phone gives a job (placements are saved in its words), so a job put
+// after another job on either one lands in the same place (Nov 17)
+function twJobAppKey(j){
+  const id = String(j.key || '').split(':').slice(1).join(':');
+  return j.kind + ':' + id + (j.kind === 'task' ? ':' + (j.customerId || 'none') : '');
+}
+// The route as the picker lists it: each stop, with the day's other jobs under their customers
+function twStopsWithJobs(techId, iso, skipKey){
+  const stops = twRouteFor(techId, iso).list;
+  const jobs = twJobsFor(techId, iso).filter(j => !j.done && twJobAppKey(j) !== skipKey);
+  const kindIcon = j => j.shown === 'clean refill' || j.kind === 'task' ? '📋' : j.kind === 'filter clean' ? '🚿' : j.kind === 'pool drain' ? '' : '🛠';
+  const entry = j => {
+    const c = j.customerId ? customers.find(x => x && String(x.id) === String(j.customerId)) : null;
+    return {id: 'job:' + twJobAppKey(j), isJob: true,
+      name: (kindIcon(j) ? kindIcon(j) + ' ' : '') + (c ? displayName(c.name) + ' – ' : '') + (j.title || String(j.label || j.kind).replace(/^[^A-Za-z]+/, '')), address: ''};
+  };
+  const out = [], used = new Set();
+  stops.forEach(c => { out.push(c); jobs.filter(j => String(j.customerId) === String(c.id)).forEach(j => { used.add(j); out.push(entry(j)); }); });
+  jobs.filter(j => !used.has(j)).forEach(j => out.push(entry(j)));
+  return out;
+}
+// The Reservice window's day and route spot, shared by stops and jobs
+var twRsvRp = null;
+function twRsvSetup(customerId, label, techFor, skipKey){
+  const dateEl = document.getElementById('twReserviceDate');
+  dateEl.value = twLocalISO(new Date());
+  const sel = document.getElementById('twReserviceTech');
+  twRsvRp = makeRoutePlaceNow({host: 'twReserviceRp', active: ()=> true, date: ()=> dateEl.value,
+    techIds: ()=> sel.value ? [sel.value] : [],
+    customerIds: ()=> customerId ? [customerId] : [],
+    label: ()=> label,
+    stopsFor: (t, iso)=> twStopsWithJobs(t, iso, skipKey), techName: id => twTechName(id), nameOf: c => displayName(c.name || '')});
+  const again = ()=> { if(twRsvRp) twRsvRp.reset(); };
+  sel.onchange = again; dateEl.onchange = again; dateEl.oninput = again;
+  setTimeout(()=> twRsvRp && twRsvRp.refresh(), 0);
+}
+// A one-off order for that technician and day with the stop put where it was picked
+function twRsvPlaceStop(customerId, tech, iso, after){
+  const full = twStopsWithJobs(tech, iso, '');
+  const ids = full.filter(x => !x.isJob).map(x => String(x.id)).filter(id => id !== String(customerId));
+  let at = ids.length;
+  if(after === '') at = 0;
+  else if(String(after).indexOf('job:') === 0){
+    const k = full.findIndex(x => String(x.id) === after);
+    let own = null; for(let n = k - 1; n >= 0 && !own; n--) if(!full[n].isJob) own = String(full[n].id);
+    const p = own ? ids.indexOf(own) : -1;
+    at = p === -1 ? ids.length : p + 1;
+  } else { const p = ids.indexOf(String(after)); at = p === -1 ? ids.length : p + 1; }
+  ids.splice(at, 0, String(customerId));
+  const once = lsGet('routeOrdersOnce') || {};
+  const today = twLocalISO(new Date());
+  Object.keys(once).forEach(k => { if(k < today) delete once[k]; });
+  once[iso] = once[iso] || {};
+  once[iso][tech] = ids;
+  lsSet('routeOrdersOnce', once);
+}
 // Reservice: the report stays as it is, the stop comes off the done list, and
 // it goes on the chosen technician's Today list, just for today (marked as a
 // reservice, so it says Just today)
@@ -29885,7 +30131,7 @@ function twOpenReservice(c){
   document.getElementById('twReserviceHeading').textContent = 'Reservice ' + displayName(c.name);
   document.getElementById('twReserviceIntro').textContent = 'Their report for '
     + new Date(twDateISO + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'})
-    + ' stays as it is. Whose Today list should they go on, just for today?';
+    + ' stays as it is. Pick the day, who does it, and where it goes in their route.';
   const sel = document.getElementById('twReserviceTech');
   sel.innerHTML = '';
   const routeTech = String(twTechId || c.technicianId || '');
@@ -29897,6 +30143,7 @@ function twOpenReservice(c){
     sel.appendChild(o);
   });
   if(Array.from(sel.options).some(o => o.value === routeTech)) sel.value = routeTech;
+  twRsvSetup(c.id, displayName(c.name), null, '');
   document.getElementById('twReserviceOverlay').style.display = 'flex';
 }
 function twCloseReservice(){ document.getElementById('twReserviceOverlay').style.display = 'none'; twReservicing = null; twReservicingJob = null; }
@@ -29905,11 +30152,12 @@ function twCloseReservice(){ document.getElementById('twReserviceOverlay').style
 let twReservicingJob = null;
 function twOpenJobReservice(job, c){
   twReservicingJob = {job: job, c: c};
-  const what = job.kind === 'task' ? 'Task' + (job.title ? ': ' + job.title : '')
+  const what = job.shown === 'clean refill' ? 'Clean & refill'
+    : job.kind === 'task' ? 'Task' + (job.title ? ': ' + job.title : '')
     : job.kind === 'work order' ? 'Work order' + (job.title ? ': ' + job.title : '')
     : String(job.label || job.kind).replace(/^[^A-Za-z]+/, '');
   document.getElementById('twReserviceHeading').textContent = 'Reservice ' + what;
-  document.getElementById('twReserviceIntro').textContent = (c ? displayName(c.name) + '\u2019s ' : 'The ') + 'finished job stays as it is. Whose Today list should it go on, just for today?';
+  document.getElementById('twReserviceIntro').textContent = (c ? displayName(c.name) + '\u2019s ' : 'The ') + 'finished job stays as it is. Pick the day, who does it, and where it goes in their route.';
   const sel = document.getElementById('twReserviceTech');
   sel.innerHTML = '';
   const id = String(job.key || '').split(':').slice(1).join(':');
@@ -29926,9 +30174,10 @@ function twOpenJobReservice(job, c){
   });
   const routeTech = String(twTechId || own);
   if(Array.from(sel.options).some(o => o.value === routeTech)) sel.value = routeTech;
+  twRsvSetup(job.customerId || '', (job.title || String(job.shown === 'clean refill' ? 'Clean & refill' : job.label || job.kind).replace(/^[^A-Za-z]+/, '')), null, twJobAppKey(job));
   document.getElementById('twReserviceOverlay').style.display = 'flex';
 }
-function twDoJobReservice(tech){
+function twDoJobReservice(tech, date, after){
   const job = twReservicingJob.job;
   const id = String(job.key || '').split(':').slice(1).join(':');
   const where = {'work order': ['scheduledWorkOrders', 'job_'], 'filter clean': ['scheduledFilterCleans', 'fc_'], 'pool drain': ['scheduledPoolDrains', 'pd_'], 'task': [null, 'task_']}[job.kind];
@@ -29940,8 +30189,9 @@ function twDoJobReservice(tech){
   // Nothing of the finished visit comes along, and nothing ties it to a group
   Object.keys(copy).forEach(k=>{ if(/^done/.test(k) || ['replacedItems', 'groupId', 'groupName', 'order', 'reopened', 'held', 'startedAt', 'placeAfter', 'seriesId'].indexOf(k) !== -1) delete copy[k]; });
   copy.id = where[1] + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-  copy.date = twLocalISO(new Date());
+  copy.date = date || twLocalISO(new Date());
   copy.technicianId = tech;
+  if(typeof after === 'string') copy.placeAfter = after;
   if(Array.isArray(copy.technicianIds)) copy.technicianIds = [tech];
   if(job.kind === 'task') copy.done = false; else copy.status = 'scheduled';
   copy.reservice = true;
@@ -29954,9 +30204,11 @@ document.getElementById('twReserviceCancel').addEventListener('click', twCloseRe
 document.getElementById('twReserviceGo').addEventListener('click', ()=>{
   if(twReservicingJob){
     const tech = document.getElementById('twReserviceTech').value; if(!tech) return;
-    const ok = twDoJobReservice(tech);
+    const jDate = document.getElementById('twReserviceDate').value; if(!jDate){ showToast('Set a date first'); return; }
+    const jPlace = twRsvRp ? twRsvRp.value() : undefined;
+    const ok = twDoJobReservice(tech, jDate, jPlace);
     twCloseReservice();
-    if(ok){ renderTechRouteWeb(); showToast('Job back on ' + twTechName(tech) + '\u2019s Today list, just for today'); }
+    if(ok){ renderTechRouteWeb(); showToast('Job back on ' + twTechName(tech) + '\u2019s ' + (jDate === twLocalISO(new Date()) ? 'Today list' : 'list for ' + new Date(jDate + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'}))); }
     return;
   }
   const c = twReservicing; if(!c) return;
@@ -29964,6 +30216,9 @@ document.getElementById('twReserviceGo').addEventListener('click', ()=>{
   const live = customers.find(x => x && x.id === c.id);
   if(!live || !tech) return;
   const today = twLocalISO(new Date());
+  const toDate = document.getElementById('twReserviceDate').value;
+  if(!toDate){ showToast('Set a date first'); return; }
+  const place = twRsvRp ? twRsvRp.value() : undefined;
   // The next report is marked a redo; that day's service comes off
   live.pendingRedo = true;
   if(Array.isArray(live.servicedFor)) live.servicedFor = live.servicedFor.filter(x => x && x.day !== twDateISO);
@@ -29978,13 +30233,14 @@ document.getElementById('twReserviceGo').addEventListener('click', ()=>{
   const origin = prior ? prior.fromDate : today;
   const list = all.filter(r => !(r && r.customerId === live.id
     && (r.fromDate === today || r.toDate === today || r.fromDate === origin)));
-  list.push({id: 'resched_' + Date.now(), customerId: live.id, fromDate: origin, toDate: today,
+  list.push({id: 'resched_' + Date.now(), customerId: live.id, fromDate: origin, toDate: toDate,
     technicianId: tech, reservice: true, createdAt: new Date().toISOString()});
   lsSet('rescheduledVisits', list);
+  if(typeof place === 'string' && place !== String(live.id)) twRsvPlaceStop(live.id, tech, toDate, place);
   if(typeof syncNoteLocalChange === 'function') syncNoteLocalChange();
   twCloseReservice();
   renderTechRouteWeb();
-  showToast(displayName(live.name) + ' back on ' + twTechName(tech) + '\u2019s Today list, just for today');
+  showToast(displayName(live.name) + ' back on ' + twTechName(tech) + '\u2019s ' + (toDate === today ? 'Today list' : 'list for ' + new Date(toDate + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'})));
 });
 
 // A stop pressed: their Service reports, on that day's report when there is one
@@ -34339,7 +34595,7 @@ function collectAlerts(){
     const cid = (t.customerIds || [])[0] || '';
     const c = cid ? (customers || []).find(x => x && String(x.id) === String(cid)) : null;
     const base = {customerId: c ? c.id : '', name: c ? displayName(c.name) : (t.title || 'Task'),
-      body: 'Task' + (c && t.title ? ': ' + t.title : ''), t: tm, jobKey: c ? 'tk:' + t.id : '',
+      body: calIsRefill(t) ? 'Clean & refill' : 'Task' + (c && t.title ? ': ' + t.title : ''), t: tm, jobKey: c ? 'tk:' + t.id : '',
       tech: t.doneBy === 'office' ? 'the office' : techName(t.doneBy || t.technicianId)};
     const notes = String(t.doneNotes || '').trim();
     if(notes && noteOk('tknote:' + t.id, tm)) out.push(Object.assign({id: 'tknote:' + t.id, kind: 'note', notes: notes}, base));
