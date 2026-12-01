@@ -15236,6 +15236,9 @@ function askHeadsUpWay(customer){
 // not this phone has signal a moment later.
 // A customer's emails (Oct 18, set on the website): the main one, then up to
 // two more. Every email sent to the customer goes to all of them.
+// An address the email service will take: name@example.com, nothing else. One bad address among
+// several made the whole send fail with "invalid to field", so the bad one is left out (Nov 30)
+function emailAddrOk(v){ return /^[^\s@<>(),;:"'\\]+@[^\s@<>(),;:"'\\]+\.[^\s@<>(),;:"'\\.]+$/.test(String(v || '')); }
 function customerEmailList(c){
   const out = [];
   // Two emails typed or imported on one line ("a@x.com, b@y.com") are two
@@ -15243,12 +15246,42 @@ function customerEmailList(c){
   [c && c.email].concat((c && Array.isArray(c.extraEmails)) ? c.extraEmails : []).forEach(e=>{
     String(e || '').split(/[\s,;]+/).forEach(part=>{
       const v = part.replace(/^[<("']+|[>)"'.]+$/g, '').trim();
-      if(v.indexOf('@') !== -1 && !out.some(x => x.toLowerCase() === v.toLowerCase())) out.push(v);
+      if(emailAddrOk(v) && !out.some(x => x.toLowerCase() === v.toLowerCase())) out.push(v);
     });
   });
   return out.slice(0, 3);
 }
 function customerEmailTo(c){ return customerEmailList(c).join(', '); }
+// Whatever address text was kept with an email waiting to go, made safe again just before it is sent
+function cleanEmailTo(text){ return customerEmailTo({email: text}); }
+// Several addresses go one email each (Nov 30): the email service takes a single address per "to", and
+// a comma list ("a@x.com, b@y.com") comes back "invalid to field" -- which is what a customer with two
+// emails got. Done here for every report, estimate and message, so it holds whichever version of the
+// send-report function is deployed. It counts as sent when at least one went.
+(function sendEachAddress(){
+  if(window.__sendEachAddress) return;
+  window.__sendEachAddress = true;
+  const orig = window.fetch.bind(window);
+  window.fetch = async function(url, opts){
+    try{
+      if(String(url).indexOf('/functions/v1/send-report') !== -1 && opts && typeof opts.body === 'string'){
+        const b = JSON.parse(opts.body);
+        const list = cleanEmailTo(b.to).split(',').map(x => x.trim()).filter(Boolean);
+        if(list.length > 1){
+          let good = null, bad = null;
+          for(const a of list){
+            const r = await orig(url, Object.assign({}, opts, {body: JSON.stringify(Object.assign({}, b, {to: a}))}));
+            if(r && r.ok){ if(!good) good = r; } else if(!bad) bad = r;
+          }
+          return good || bad;
+        }
+        if(list.length === 1 && list[0] !== String(b.to || '').trim()) return orig(url, Object.assign({}, opts, {body: JSON.stringify(Object.assign({}, b, {to: list[0]}))}));
+      }
+    }catch(e){}
+    return orig(url, opts);
+  };
+})();
+
 
 async function sendHeadsUpEmail(customer, what){
   what = what || headsUpWhat(null);
@@ -25882,7 +25915,7 @@ async function sendJobEmails(){
           method: 'POST',
           headers: {'apikey': FIELD_SUPABASE_KEY, 'Authorization': 'Bearer ' + session.access_token,
                     'Content-Type': 'application/json'},
-          body: JSON.stringify({to: item.to, subject: item.subject, html: item.html,
+          body: JSON.stringify({to: cleanEmailTo(item.to) || item.to, subject: item.subject, html: item.html,
                                 customerId: item.customerId, photos: photos, kind: item.kind || undefined})
         });
       }catch(e){ break; }                              // no signal: next sync
@@ -25952,7 +25985,7 @@ async function sendReportFromOffice(customerId, type){
                 'Authorization': 'Bearer ' + session.access_token,
                 'Content-Type': 'application/json'},
       body: JSON.stringify({
-        to: email,
+        to: cleanEmailTo(email) || email,
         subject: reportTypeLabel(type) + ' service report \u2014 ' + custName,
         html: currentReportHtml || currentReportText,
         customerId: customerId,
@@ -26048,7 +26081,7 @@ async function sendHeldReportEmails(){
           method: 'POST',
           headers: {'apikey': FIELD_SUPABASE_KEY, 'Authorization': 'Bearer ' + (deviceGet('session') || {}).access_token,
                     'Content-Type': 'application/json'},
-          body: JSON.stringify({to: item.to, subject: item.subject, html: item.html, customerId: item.customerId, photos: photos, kind: 'report'})
+          body: JSON.stringify({to: cleanEmailTo(item.to) || item.to, subject: item.subject, html: item.html, customerId: item.customerId, photos: photos, kind: 'report'})
         });
       }catch(e){ break; }                       // still no signal: try again later
       if(res.status === 401){ await fieldRefresh(); break; }

@@ -5499,7 +5499,7 @@ async function sendCustomerEmail(toEmail, subject, message, customer, what){
   try{
     const res = await sbFetch('/functions/v1/send-report', {
       method: 'POST',
-      body: JSON.stringify({to: toEmail, subject: subject, html: plainEmailHtml(message),
+      body: JSON.stringify({to: cleanEmailTo(toEmail) || toEmail, subject: subject, html: plainEmailHtml(message),
                             customerId: customer && customer.id || undefined, kind: ehKindFromWhat(what)})
     });
     if(res.ok) return true;
@@ -30444,6 +30444,16 @@ document.addEventListener('keydown', (e)=>{
   btn.click();
 });
 
+// Today's Route (Nov 30): left and right step back and forward a day, as the arrow buttons do
+document.addEventListener('keydown', (e)=>{
+  if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const btn = document.getElementById(e.key === 'ArrowRight' ? 'twNext' : 'twPrev');
+  if(!btn || btn.offsetParent === null || btn.disabled) return;
+  if(!profileKeysAllowed(e)) return;
+  e.preventDefault();
+  btn.click();
+});
+
 // Escape on a customer's profile goes back to the customer list
 document.addEventListener('keydown', (e)=>{
   if(e.key !== 'Escape') return;
@@ -35581,6 +35591,9 @@ function inlineText(cust, field, type){
 // A customer's emails (Oct 18): the main one (c.email, which everything else
 // reads), then up to two more in c.extraEmails. Every email Weir sends the
 // customer goes to all of them.
+// An address the email service will take: name@example.com, nothing else. One bad address among
+// several made the whole send fail with "invalid to field", so the bad one is left out (Nov 30)
+function emailAddrOk(v){ return /^[^\s@<>(),;:"'\\]+@[^\s@<>(),;:"'\\]+\.[^\s@<>(),;:"'\\.]+$/.test(String(v || '')); }
 const MAX_CUSTOMER_EMAILS = 3;
 function customerEmailList(c){
   const out = [];
@@ -35589,12 +35602,41 @@ function customerEmailList(c){
   [c && c.email].concat((c && Array.isArray(c.extraEmails)) ? c.extraEmails : []).forEach(e=>{
     String(e || '').split(/[\s,;]+/).forEach(part=>{
       const v = part.replace(/^[<("']+|[>)"'.]+$/g, '').trim();
-      if(v.indexOf('@') !== -1 && !out.some(x => x.toLowerCase() === v.toLowerCase())) out.push(v);
+      if(emailAddrOk(v) && !out.some(x => x.toLowerCase() === v.toLowerCase())) out.push(v);
     });
   });
   return out.slice(0, MAX_CUSTOMER_EMAILS);
 }
 function customerEmailTo(c){ return customerEmailList(c).join(', '); }
+function cleanEmailTo(text){ return customerEmailTo({email: text}); }
+// Several addresses go one email each (Nov 30): the email service takes a single address per "to", and
+// a comma list ("a@x.com, b@y.com") comes back "invalid to field" -- which is what a customer with two
+// emails got. Done here for every report, estimate and message, so it holds whichever version of the
+// send-report function is deployed. It counts as sent when at least one went.
+(function sendEachAddress(){
+  if(window.__sendEachAddress) return;
+  window.__sendEachAddress = true;
+  const orig = window.fetch.bind(window);
+  window.fetch = async function(url, opts){
+    try{
+      if(String(url).indexOf('/functions/v1/send-report') !== -1 && opts && typeof opts.body === 'string'){
+        const b = JSON.parse(opts.body);
+        const list = cleanEmailTo(b.to).split(',').map(x => x.trim()).filter(Boolean);
+        if(list.length > 1){
+          let good = null, bad = null;
+          for(const a of list){
+            const r = await orig(url, Object.assign({}, opts, {body: JSON.stringify(Object.assign({}, b, {to: a}))}));
+            if(r && r.ok){ if(!good) good = r; } else if(!bad) bad = r;
+          }
+          return good || bad;
+        }
+        if(list.length === 1 && list[0] !== String(b.to || '').trim()) return orig(url, Object.assign({}, opts, {body: JSON.stringify(Object.assign({}, b, {to: list[0]}))}));
+      }
+    }catch(e){}
+    return orig(url, opts);
+  };
+})();
+
 
 // The Email row opened: a box per email, + Add email until there are three
 // (the limit isn't shown), a bin beside each added one, and Done
