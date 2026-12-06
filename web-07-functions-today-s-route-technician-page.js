@@ -2951,10 +2951,10 @@ function openFilterStyleWindow(type){
       + (full === mine ? 'box-shadow:0 0 0 2px #fff,0 0 0 4px var(--teal-mid);' : '');
     b.dataset.fmPick = full;
     const t = document.createElement('span');
-    t.style.cssText = 'flex:1;min-width:0;overflow:hidden;white-space:nowrap;';
+    // Centered in the button, and a name wider than the button slides across
+    t.style.cssText = 'flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-align:center;';
     t.textContent = (full === mine ? '✓ ' : '') + label;
     t.title = full;
-    b.appendChild(t);
     const right = document.createElement('span');
     right.style.cssText = 'display:flex;align-items:center;gap:7px;flex:0 0 auto;';
     if(opts.tag){
@@ -3001,6 +3001,24 @@ function openFilterStyleWindow(type){
       });
       right.appendChild(x);
     }
+    // The same space on the left as the star and tag take on the right, so the
+    // name is centered in the whole button rather than in what is left over
+    const spacer = right.cloneNode(true);
+    spacer.style.visibility = 'hidden';
+    spacer.style.pointerEvents = 'none';
+    spacer.setAttribute('aria-hidden', 'true');
+    // It is only there to take up room: nothing in it is a star anyone can find,
+    // press or tab to, and only the real one on the right carries the mark
+    spacer.querySelectorAll('[data-fm-star]').forEach(n=>{
+      n.removeAttribute('data-fm-star');
+      n.removeAttribute('aria-pressed');
+      n.removeAttribute('aria-label');
+      n.removeAttribute('title');
+      n.tabIndex = -1;
+      n.disabled = true;
+    });
+    b.appendChild(spacer);
+    b.appendChild(t);
     b.appendChild(right);
     b.addEventListener('click', ()=> choose(full));
     // A name wider than its button slides across rather than being cut
