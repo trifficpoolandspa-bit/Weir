@@ -8,12 +8,30 @@
 // Bump the version to force every device to take a fresh copy.
 // Renamed with the app. The new name means every device builds a fresh
 // cache and drops the old one, which is what the line below already does.
-const CACHE_NAME = 'weir-cache-v657';
+const CACHE_NAME = 'weir-cache-v676';
 
 const PRECACHE_URLS = [
   './',
   './index.html',
   './app.html',
+  './weir-shared.js',
+  './app-01-functions-dosage-scaling-by-pool.js',
+  './app-02-functions-photo-storage.js',
+  './app-03-functions-rescheduling.js',
+  './app-04-functions-heads-up-reminders.js',
+  './app-05-functions-add-a-product-or.js',
+  './app-06-functions-extra-work-on-a.js',
+  './app-07-functions-the-emailed-report.js',
+  './app-08-startup.js',
+  './web-01-functions-keeping-storage-under-control.js',
+  './web-02-functions-pool-drains-oct-8.js',
+  './web-03-functions-calendar-export-nov-2.js',
+  './web-04-functions-customer-sync.js',
+  './web-05-functions-current.js',
+  './web-06-functions-service-calls.js',
+  './web-07-functions-today-s-route-technician-page.js',
+  './web-08-functions-photo-storage.js',
+  './web-09-startup.js',
   './technician-app.html',
   './admin-readings-app.html',
   './customer-intake.html',
