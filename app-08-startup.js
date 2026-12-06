@@ -3839,15 +3839,6 @@ let visitLocation = {customerId: null, start: null, end: null};
 
 
 
-document.getElementById('btnCopyReport').addEventListener('click', async ()=>{
-  try{
-    await navigator.clipboard.writeText(currentReportText);
-    showToast('Report copied');
-  }catch(e){
-    showToast('Could not copy — select text manually');
-  }
-});
-
 // Fill these in with your EmailJS values (see setup instructions), then true one-press sending
 // (no share sheet, no manual "To" field) will happen automatically instead of the fallbacks below.
 const EMAILJS_PUBLIC_KEY = 'bfwHISvPYiHm3NP4i';
@@ -3907,30 +3898,10 @@ document.getElementById('btnEmailReport').addEventListener('click', async ()=>{
   await attemptAutoSend(actions.dataset.customerId, actions.dataset.type || 'pool', true);
 });
 
-document.getElementById('btnDownloadReport').addEventListener('click', ()=>{
-  const blob = new Blob([currentReportText], {type:'text/plain'});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'pool-report.txt';
-  a.click();
-  URL.revokeObjectURL(url);
-});
-
-document.getElementById('btnDownloadPhoto').addEventListener('click', (e)=>{
-  const photo = e.currentTarget.dataset.photo;
-  if(!photo) return;
-  const a = document.createElement('a');
-  a.href = photo;
-  a.download = 'visit-photo.jpg';
-  a.click();
-  showToast('Photo downloaded — attach it in your email');
-});
-
 document.getElementById('btnSharePhoto').addEventListener('click', async ()=>{
   const actions = document.getElementById('reportActions');
   if(!navigator.share){
-    showToast('Sharing isn\'t supported on this device — use Download photo instead');
+    showToast('Sharing isn\'t supported on this device — open the photo and use Download photo');
     return;
   }
   if(!actions.dataset.photo){

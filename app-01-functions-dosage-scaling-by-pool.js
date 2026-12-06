@@ -1383,7 +1383,7 @@ function switchView(view, opts){
     try{ availableReportDates = []; reportDateDays = []; }catch(e){}
     const out = document.getElementById('reportOutput');
     if(out) out.innerHTML = '';
-    ['reportActions', 'btnDownloadPhoto', 'btnSharePhoto', 'reportDateHint'].forEach(id=>{
+    ['reportActions', 'btnSharePhoto', 'reportDateHint'].forEach(id=>{
       const el = document.getElementById(id); if(el) el.style.display = 'none';
     });
     // ...and no rows: they belonged to the customer just cleared (Oct 3)

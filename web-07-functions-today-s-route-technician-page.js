@@ -2730,6 +2730,96 @@ function saveStyleList(type, list){
   lsSet('equipmentChoices', store);
 }
 
+// ---- Filter models (Dec 6) ----
+// Every pool filter model we could find published, by brand and by what kind of
+// filter it is. Held in one function so it loads with the page and costs nothing
+// until the Style window is opened. A customer's filter already says whether it is
+// Cartridge, Sand or DE, so the window only lists models of that kind.
+function weirFilterModels(){
+  if(weirFilterModels.rows) return weirFilterModels.rows;
+  const groups = [
+  {b:'Anthony',t:'DE',m:['Apollo VA-26','Apollo VA-32','Apollo VA-38','Apollo VA-52']},
+  {b:'AquaRevival',t:'Sand',m:['BSG 20','BSG 20T','BSG 25','BSG 25T','BSG 30','BSG 30T','BSG 40','BSG 40T','BSG 50','BSG 50T','BSG 60','BSG 60T']},
+  {b:'AquaStar',t:'Cartridge',m:['PLF 27000']},
+  {b:'Aquify Systems',t:'Cartridge',m:['PMF-26-75','PMF-30-150','PMF-36-300','PMF-42-600','PMF-48-900','PMF-60-1600']},
+  {b:'AstralPool / Fluidra',t:'Cartridge',m:['ClariSave','Viron','ZX Series']},
+  {b:'AstralPool / Fluidra',t:'Sand',m:['Cantabric','Berlin','CA Series','Oslo','Rodas','Aster','Poltank','SFSM']},
+  {b:'Baker Hydro',t:'Cartridge',m:['HRC','HRV Series','HRV 42"','HRV 48"','Newport Series','Ultra-Mite','Ful-Flo 200','Ful-Flo 300','Ful-Flo 400','HM 50','HydroMite 12.5','HydroMite 150','HydroPak']},
+  {b:'Baker Hydro',t:'Sand',m:['Baker II']},
+  {b:'Bestway',t:'Cartridge',m:['Flowclear cartridge']},
+  {b:'Bestway',t:'Sand',m:['Flowclear sand']},
+  {b:'Carvin / Jacuzzi',t:'Cartridge',m:['CFR25 / CFT25 (spa)','CFR 50','CFR 75','CFR 100','CFR 125','CFR 150','CFR-200','Tri-Clops TC-300','Tri-Clops TC-400','Tri-Clops TC-500','Tri-Clops TC-600','Tri-Clops TC-330-550-MB','AGE above-ground','SherLok 80','SherLok 120','SherLok 160','SherLok 200','EF Series']},
+  {b:'Carvin / Jacuzzi',t:'DE',m:['Avalanche AV40','Avalanche AV60','Avalanche AV80','Avalanche AV100','Landslide LS40','Landslide LS55','Landslide LS70','Earthworks EW75','Earthworks EW100','Earthworks EW125','Earthworks EW150','Dirtbag']},
+  {b:'Carvin / Jacuzzi',t:'Sand',m:['Laser 160L','Laser 192L','Laser 225L','Laser 250L','MFM 15','RMST-24','Sandstorm 31','ST27','ST33']},
+  {b:'Clarus Pool & Spa',t:'Cartridge',m:['CPF-0121','CPF-1230','CPF-2440','CPF-3650','CPF-4860','CPF-6325']},
+  {b:'Com-Pac Filtration',t:'Cartridge',m:['VAC T-9','VAC T-12','VAC T-16','VAC T-20','VAC T-24','VAC T-28']},
+  {b:'Commercial Energy Specialists / Aquafinity',t:'Cartridge',m:['AMF-24-0322-20','AMF-30-0520-20','AMF-36-0720-25','AMF-42-0920-25','AMF-48-1216-30S']},
+  {b:'Emaux',t:'Cartridge',m:['Galaxy 100 sq ft','Galaxy 200 sq ft','ICF100 element','ICF200 element']},
+  {b:'Emaux',t:'Sand',m:['MFV Series top-mount','NL Series commercial']},
+  {b:'Epco',t:'Cartridge',m:['EDM']},
+  {b:'Eureka Manufacturing',t:'Cartridge',m:['HRG 48','HRL 48','HRL 2120','HRL 2C 48','HRL 2C 90']},
+  {b:'General Foam',t:'Cartridge',m:['5','7','10','15']},
+  {b:'Harmsco',t:'Cartridge',m:['BF55SC','BF75SC','BF105SC','BF155SC','BKP Portable','Cluster BF42','Cluster BF126','Cluster BF96','Cluster BF144','Cluster BF168','Cluster BF336','Cluster BF450','Cluster BF1200FL','Hurricane HUR40','Hurricane HUR90','Hurricane HUR170','Tropic-Flo TF50','Tropic-Flo TF100','Tropic-Flo TF150','SuperTuf']},
+  {b:'Hayward',t:'Cartridge',m:['Star-Clear C120','Star-Clear C200','Micro Star-Clear C225','Star-Clear C250','Star-Clear C400','Star-Clear C410','Star-Clear C500','EasyClear C550','Star-Clear C570','Star-Clear C750','Star-Clear C1000','Star-Clear II C1100','Star-Clear C1200','Star-Clear C1500','Star-Clear C1750','Star-Clear C1900','Star-Clear Plus C751','Star-Clear Plus C800','Star-Clear Plus C850','Star-Clear Plus C900','Star-Clear Plus C1502','Star-Clear Plus C7502','Star-Clear Plus C9002','Star-Clear Plus C12002','Star-Clear Plus C17502','C9002SEP separation tank','Super Star-Clear C2000','Super Star-Clear C3000','Super Star-Clear C4000','Super Star-Clear C4500','Super Star-Clear C5000','Super Star-Clear C5500','SwimClear C100S','SwimClear C150S','SwimClear C200S','SwimClear C2000','SwimClear C2020','SwimClear C2025','SwimClear C2030','SwimClear C3000','SwimClear C3020','SwimClear C3025','SwimClear C3030','SwimClear C4000','SwimClear C4020','SwimClear C4025','SwimClear C4030','SwimClear C4520','SwimClear C5000','SwimClear C5020','SwimClear C5025','SwimClear C5030','SwimClear C5520','SwimClear C7000','SwimClear C7020','SwimClear C7030','XStream CC1000','XStream CC1500','XStream CC1750','XStream CC10092S','XStream CC15093S','ASL Full-Flo C1250','ASL Full-Flo C1500','HCF230C','HCF234C','HCF236C','HCF336C','HCF342C','HCF348C','HCF455C','HCF663C','HCF7030C']},
+  {b:'Hayward',t:'DE',m:['Perflex EC30','Perflex EC40','Perflex EC40AC','Perflex EC50A','Perflex EC50AC','Perflex EC60','Perflex EC65','Perflex EC65A','Perflex EC75','Perflex EC75A','ProGrid DE2420','ProGrid DE3620','ProGrid DE4820','ProGrid DE6020','ProGrid DE7220','DEP60','DEP80','DEP100','Micro-Clear GM140','Micro-Clear GM142','Micro-Clear GM152','Micro-Clear GM161','Micro-Clear PermaGlass','RegenX regenerative']},
+  {b:'Hayward',t:'Sand',m:['ProSeries S140T','ProSeries S144T','ProSeries S160T','ProSeries S164T','ProSeries S166T','ProSeries S180T','ProSeries S200','ProSeries S210T','ProSeries S220T','ProSeries S220T2','ProSeries S230T','ProSeries S240','ProSeries S244T','ProSeries S244T2','ProSeries S270T','ProSeries S270T2','ProSeries S310T','ProSeries S310T2','ProSeries S360T','ProSeries S360T2','S210S side mount','S220S side mount','S244S side mount','S310S side mount','Pro Series Plus S311SC','Pro Series Plus S311SXV','Pro Series Plus S360SX','VL210 Series','VL40T32 Series','PermaGlass XL']},
+  {b:'Hydronix Water Technology',t:'Cartridge',m:['HPF-0121']},
+  {b:'Intex',t:'Cartridge',m:['Krystal Clear C1000','Krystal Clear 28633EG','Krystal Clear 28635EG','Krystal Clear 28637EG']},
+  {b:'Intex',t:'Sand',m:['Krystal Clear 28643EG','Krystal Clear 26645EG','Krystal Clear 26647EG']},
+  {b:'Jandy / Zodiac',t:'Cartridge',m:['CJ Series','CS100','CS150','CS200','CS250','CL340','CL460','CL580','CV340','CV460','CV580','CT-75','CT-100']},
+  {b:'Jandy / Zodiac',t:'DE',m:['DEV48','DEV60','DEL48','DEL60']},
+  {b:'Jandy / Zodiac',t:'Sand',m:['JS40','JS60','JS100','JS-SM','SFTM']},
+  {b:'Mer-Made Filter',t:'Sand',m:['132 Series horizontal','143 Series horizontal','160 Series horizontal']},
+  {b:'Natare',t:'Sand',m:['22-800 vacuum','22-900 vacuum']},
+  {b:'Neptune-Benson / Evoqua',t:'DE',m:['Defender regenerative media','Defender FP-Series','SP-Series tube DE','10L135 vacuum DE']},
+  {b:'Neptune-Benson / Evoqua',t:'Sand',m:['Legacy','36-CCFG','42-CCFG','48-CCFG','SHF horizontal','SRF vertical','SDC vertical','STC vertical']},
+  {b:'Pentair',t:'Cartridge',m:['Clean & Clear 50','Clean & Clear 75','Clean & Clear 100','Clean & Clear 150','Clean & Clear 200','Clean & Clear Plus CCP240','Clean & Clear Plus CCP320','Clean & Clear Plus CCP420','Clean & Clear Plus CCP520','Clean & Clear RP','Predator 50','Predator 75','Predator 100','Predator 150','Predator 200','Predator II Mini-Cellular','PRD above-ground','PXC above-ground','FullFloXF','FreeFlo','Purex CF-50','Purex CF 105','Quantum 240','Quantum 320','Quantum 420','Quantum 520','Commander 100','American Quantum CM','American Quantum RPM','Dynamic Series I','Dynamic Series II RTL/RCF','Dynamic Series III RTL/RCF','Dynamic Series IV DFM','Dynamic Series IV DSF','Dynamic Series V']},
+  {b:'Pentair',t:'DE',m:['Quad D.E. 60','Quad D.E. 80','Quad D.E. 100','FNS','FNS Plus 24','FNS Plus 36','FNS Plus 48','FNS Plus 60','Star DE35','Star DE50','Star DE80','Starbright ST35','Starbright ST50','Starbright ST80','Nautilus stainless','Nautilus Plus stainless','SM 2000 Series','SMBW 2000 Series','SM 4000 Series','SMBW 4000 Series','Easy Clean D.E.','SEP 100 separation tank','Titan','Titan CM','System:2 Modular DE','System:3 Modular DE','Warrior']},
+  {b:'Pentair',t:'Sand',m:['Triton II TR40','Triton II TR50','Triton II TR60','Triton II TR100','Triton II TR100HD','Triton II TR140','TR100C','TR140C','Triton C-3','Triton HD','Tagelus TA30','Tagelus TA40','Tagelus TA50','Tagelus TA60D','Tagelus TA100D','Tagelus above-ground','Sand Dollar SD35','Sand Dollar SD40','Sand Dollar SD60','Sand Dollar SD80','Sand Dollar above-ground','Starbright','Meteor','Eclipse side mount','HRPB high-rate','Cristal-Flo II','Sandpiper 18"','Sandpiper 24"','Sandpiper 30"','Pantera','LeisureTime II','Stark AQ','4X10','5S30','RS60','SA72','SB48','SC Series','SS48','THS Series']},
+  {b:'Pentair Pac-Fab',t:'Cartridge',m:['Mytilus FMY50','Mytilus FMY60','Mytilus FMY80','Mytilus FMY100','Mytilus FMY140','Mytilus FMY150','Mitra MA-60','Mitra MA-80','Mitra MA-100','Seahorse 75','Seahorse FSH-300','Seahorse FSH-400']},
+  {b:'Porex',t:'Cartridge',m:['Spa Radial Filter']},
+  {b:'Speck',t:'Cartridge',m:['ACF 30','ACF 60','ACF 90','ACF 120','ACF 150','ACF 180']},
+  {b:'Sta-Rite',t:'Cartridge',m:['System:2 PLM100','System:2 PLM150','PLM above-ground','System:3 SD S7D75','System:3 SD S8D110','System:3 SM S7M120','System:3 SM S7M400','System:3 SM S8M150','System:3 SM S8M500','Posi-Clear','Posi-Clear RP','PXC-75','PXC-95','PXC-125','PXC-150','PXC-175','PRC 50','PRC 75','PRC above-ground','Posi-Flo 35 (TX/TXR)','Posi-Flo 50 (TX/TXR)','Posi-Flo 70 (TX/TXR)','Posi-Flo 100 (TX/TXR)','Posi-Flo 135 (TX/TXR)','Posi-Flo T-50','Posi-Flo T-70','Posi-Flo T-100','TXC25','TXC25B','TXC50','TXC50B','TXC75','TXC100','Posi-Clean FCP50','Posi-Clean FCP100']},
+  {b:'Sta-Rite',t:'DE',m:['DEP25','DEP36','DEP51','DEP83','DES25','DES36','DES51','DES60','DEPB vertical','PLD above-ground','PLD50','PLD70','PLDE','System:3 SMD S7MD60','System:3 SMD S7MD72','60SEP separation tank','415SW separation tank','615SW separation tank','620SW separation tank','820SW separation tank']},
+  {b:'Sta-Rite',t:'Sand',m:['System:3 SS S7S50','System:3 SS S8S70','Cristal-Flo T-BP Series','Cristal-Flo T150BP1','Cristal-Flo T240BP1','Cristal-Flo T-240BP-2','Cristal-Flo T-300BP-2','Cristal-Flo II','Cristal-Flo II above-ground','Waterford','High Rate HRS16','High Rate HRS20','High Rate HRS24','High Rate HRP20','High Rate HRP24','High Rate HRP30','High Rate HRP36','High Rate HRPB20','High Rate HRPB24','High Rate HRPB30']},
+  {b:'Summer Waves (Polygroup)',t:'Cartridge',m:['RP-350','RP-400','RP-600','RX-600','SkimmerPlus']},
+  {b:'Summer Waves (Polygroup)',t:'Sand',m:['SFS-350','SFS-600']},
+  {b:'Swimline / HydroTools',t:'Cartridge',m:['Sure-Flo 40 sq ft','Sure-Flo 90 sq ft','Sure-Flo 150 sq ft']},
+  {b:'United Industries',t:'Sand',m:['P25 Series','F-Series horizontal high-rate']},
+  {b:'Waterco',t:'Cartridge',m:['Trimline C-Series','Trimline CC50','Trimline CC75','Trimline CC100','Trimline CC150','Fulflo Tri','Opal 225','Opal 270','Opal XL']},
+  {b:'Waterco',t:'Sand',m:['Micron S500','Micron S600','Micron S602','Micron S700','Micron S702','Micron S800','Micron S900','SM1200','SMD1200','SMD1400','SMD1600','Exotuf E500','Exotuf E600','Exotuf E602','Exotuf E702','HRV 30"','HRV 36"','Thermoplastic']},
+  {b:'Waterway',t:'Cartridge',m:['Clearwater','Clearwater II 75','Clearwater II 100','Clearwater II 125','Clearwater II 150','Clearwater II 200','Pro-Clean 75','Pro-Clean 100','Pro-Clean 125','Pro-Clean 150','Pro-Clean 175','Pro-Clean 200','ProClean Plus','Crystal Water 325','Crystal Water 425','Crystal Water 525','Eco-Kleer 150','Eco-Kleer 200','Pool 75','Pool 100','Pool 150','Leisure Bay WW-50','Leisure Bay WW-100','Leisure Bay WW-150','Top Load','Skim Filter 50','Skim Filter 100','Skim Filter 200','Dyna-Flo Plus','Dyna-Flo XL','Flo-Pro','Front Access','Ultra Skim']},
+  {b:'Waterway',t:'DE',m:['Clearwater DE','Clearwater II DE','Crystal Water DE 36','Crystal Water DE 48','Crystal Water DE 60','Aqua Clean']},
+  {b:'Waterway',t:'Sand',m:['Clearwater 19"','Clearwater 22"','Clearwater 26"','Carefree 19"','Carefree 22"','SmartClean','UltraClean Pro']},
+  {b:'Whitten Products / Hydrotech',t:'Sand',m:['HVS vacuum','HVSM vacuum','HPSB bi-flow vertical']}
+  ];
+  const rows = [];
+  groups.forEach(g => g.m.forEach(m => rows.push({b: g.b, t: g.t, m: m, full: g.b + ' ' + m})));
+  rows.sort((a, b) => a.b.localeCompare(b.b) || a.m.localeCompare(b.m, undefined, {numeric: true}));
+  weirFilterModels.rows = rows;
+  return rows;
+}
+
+// The models starred, kept once for the company beside the equipment buttons, so a
+// star put on for one customer is at the top for every other one (and every computer)
+function filterFavs(){
+  const store = lsGet('equipmentChoices') || {};
+  return Array.isArray(store.__filterFavs) ? store.__filterFavs.slice() : [];
+}
+
+function saveFilterFavs(list){
+  const store = lsGet('equipmentChoices') || {};
+  store.__filterFavs = list;
+  lsSet('equipmentChoices', store);
+}
+
+// A star, filled when it is a favorite
+function filterStarSvg(on){
+  return '<svg viewBox="0 0 24 24" width="15" height="15" fill="' + (on ? '#FFC94A' : 'none') + '" stroke="'
+    + (on ? '#FFC94A' : 'rgba(255,255,255,.72)') + '" stroke-width="2" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M12 3.2l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.7l6.1-.9z"/></svg>';
+}
+
 // Right of a Cartridge, DE or Other filter: a Size button, or the size chosen
 function addStyleControl(container, type, choiceField){
   const F = styleField(type);
@@ -2738,7 +2828,8 @@ function addStyleControl(container, type, choiceField){
   if(!(item && item[choiceField])) return;
   // Held to the width of the chosen button above it, so it sits in the middle of it
   const slot = document.createElement('div');
-  slot.style.cssText = 'width:140px;flex:0 0 auto;display:flex;justify-content:center;align-self:flex-start;';
+  // Wide enough for a brand and model together, e.g. Hayward SwimClear C4030 (Dec 6)
+  slot.style.cssText = 'width:280px;flex:0 0 auto;display:flex;justify-content:center;align-self:flex-start;';
   container.appendChild(slot);
   container = slot;
   if(item[F]){
@@ -2770,13 +2861,274 @@ function addStyleControl(container, type, choiceField){
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'btn btn-ghost';
-  btn.style.cssText = 'width:auto;flex:0 0 auto;padding:6px 12px;font-size:13px;';
+  // As wide as the chosen button above it, so the column lines up either way (Dec 6)
+  btn.style.cssText = 'width:100%;flex:1 1 auto;padding:6px 12px;font-size:13px;';
   btn.textContent = 'Style';
   btn.addEventListener('click', (e)=>{ e.stopPropagation(); openStyleWindow(type); });
   container.appendChild(btn);
 }
 
+// The Style window for a filter (Dec 6). Every published filter model, narrowed to
+// the kind this filter already is: a Cartridge filter is never offered a sand model.
+// Favorites sit at the top, then the styles this company typed in, then the models
+// by brand. Everything typed in and every star is kept for the whole company.
+function openFilterStyleWindow(type){
+  const F = styleField(type);
+  const item = currentEquipmentItems.find(i => i.type === type);
+  const kind = item && ['Cartridge', 'Sand', 'DE'].indexOf(item.filterTypeChoice) !== -1 ? item.filterTypeChoice : '';
+  let tFilter = kind;                                  // locked when the filter says what it is
+  const locked = !!kind;
+  const rows = weirFilterModels();
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div class="confirm-box" style="max-width:560px;width:100%;max-height:86vh;display:flex;flex-direction:column;">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 4px;"><h3 style="font-size:15px;margin:0;">Filter style</h3>'
+    + '<button type="button" id="fmClose" aria-label="Close" title="Close" style="flex:0 0 auto;width:28px;height:28px;padding:0;border-radius:50%;border:1.5px solid var(--line);background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;">'
+    + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--teal-deep)" stroke-width="2.6" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>'
+    + '<p style="font-size:11.5px;color:var(--muted);margin:0 0 10px;">Press a model to set it on this filter. Star one to keep it at the top for every customer.</p>'
+    + (locked ? '<div style="font-size:11.5px;color:var(--teal-mid);font-weight:600;background:var(--teal-pale);padding:4px 9px;border-radius:7px;display:inline-block;align-self:flex-start;margin:0 0 10px;">This filter is set to '
+        + esc(kind) + ' — only ' + esc(kind) + ' models are listed</div>' : '')
+    + '<div id="fmChips" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px;' + (locked ? 'display:none;' : '') + '"></div>'
+    + '<div style="display:flex;gap:7px;margin:0 0 10px;">'
+    + '<input id="fmQ" placeholder="Search brand or model" autocomplete="off" style="flex:1;min-width:0;">'
+    + '<select id="fmBrand" style="flex:0 1 165px;min-width:0;"></select>'
+    + '<select id="fmSort" style="flex:0 1 130px;min-width:0;"><option value="brand">By brand</option><option value="model">A–Z by model</option></select></div>'
+    + '<div id="fmCount" style="font-size:11.5px;color:var(--muted);margin:0 0 8px;"></div>'
+    + '<div id="fmList" style="flex:1;overflow-y:auto;min-height:0;padding:0 3px 4px;margin:0 -3px;"></div>'
+    + '<div style="display:flex;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">'
+    + '<input id="fmOwn" placeholder="Not listed? Type it in" maxlength="60" autocomplete="off" style="flex:1;min-width:0;">'
+    + '<button type="button" class="btn btn-primary" id="fmAdd" style="width:auto;flex:0 0 auto;padding:9px 18px;">Add</button></div></div>';
+  document.body.appendChild(overlay);
+  const list = overlay.querySelector('#fmList'), q = overlay.querySelector('#fmQ');
+  const brandSel = overlay.querySelector('#fmBrand'), sortSel = overlay.querySelector('#fmSort');
+  const own = overlay.querySelector('#fmOwn');
+  const shut = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+  overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  const chosen = ()=>{ const it = currentEquipmentItems.find(i => i.type === type); return it ? it[F] || '' : ''; };
+
+  function choose(value){
+    const it = ensureEquipmentItem(type);
+    it[F] = value;
+    persistCurrentEquipmentItems();
+    shut();
+    renderEquipmentTypeList();
+  }
+
+  function drawChips(){
+    const box = overlay.querySelector('#fmChips');
+    if(locked){ box.style.display = 'none'; return; }
+    box.innerHTML = '';
+    [['', 'All types'], ['Cartridge', 'Cartridge'], ['DE', 'DE'], ['Sand', 'Sand']].forEach(([v, txt])=>{
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.textContent = txt;
+      c.style.cssText = 'padding:5px 12px;border-radius:999px;border:1px solid ' + (tFilter === v ? 'var(--teal-deep)' : 'var(--line)')
+        + ';background:' + (tFilter === v ? 'var(--teal-deep)' : '#fff') + ';color:' + (tFilter === v ? '#fff' : 'var(--teal-deep)')
+        + ';font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;';
+      c.addEventListener('click', ()=>{ tFilter = v; drawChips(); draw(); });
+      box.appendChild(c);
+    });
+  }
+
+  function drawBrands(){
+    const keep = brandSel.value;
+    const names = [];
+    rows.forEach(r => { if((!tFilter || r.t === tFilter) && names.indexOf(r.b) === -1) names.push(r.b); });
+    names.sort((a, b) => a.localeCompare(b));
+    brandSel.innerHTML = '<option value="">All brands</option>';
+    names.forEach(n=>{ const o = document.createElement('option'); o.value = n; o.textContent = n; brandSel.appendChild(o); });
+    if(names.indexOf(keep) !== -1) brandSel.value = keep;
+  }
+
+  // One model button: the name, a star on the right, and the × only on a style
+  // this company typed in (the published models are not ours to delete)
+  function pick(label, full, opts){
+    opts = opts || {};
+    const mine = chosen();
+    const b = document.createElement('div');
+    b.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;background:var(--teal-deep);'
+      + 'color:#fff;font-size:13.4px;font-weight:600;cursor:pointer;min-width:0;line-height:1.25;'
+      + (full === mine ? 'box-shadow:0 0 0 2px #fff,0 0 0 4px var(--teal-mid);' : '');
+    b.dataset.fmPick = full;
+    const t = document.createElement('span');
+    t.style.cssText = 'flex:1;min-width:0;overflow:hidden;white-space:nowrap;';
+    t.textContent = (full === mine ? '✓ ' : '') + label;
+    t.title = full;
+    b.appendChild(t);
+    const right = document.createElement('span');
+    right.style.cssText = 'display:flex;align-items:center;gap:7px;flex:0 0 auto;';
+    if(opts.tag){
+      const g = document.createElement('span');
+      g.style.cssText = "font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:.06em;padding:2px 5px;border-radius:5px;background:rgba(255,255,255,.18);";
+      g.textContent = opts.tag.toUpperCase();
+      right.appendChild(g);
+    }
+    const favs = filterFavs(), on = favs.indexOf(full) !== -1;
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.dataset.fmStar = full;
+    star.title = on ? 'A favorite — press to take it off the top' : 'Make it a favorite, at the top for every customer';
+    star.setAttribute('aria-label', star.title);
+    star.setAttribute('aria-pressed', on ? 'true' : 'false');
+    star.style.cssText = 'flex:0 0 auto;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:none;'
+      + 'background:transparent;padding:0;cursor:pointer;border-radius:5px;';
+    star.innerHTML = filterStarSvg(on);
+    star.addEventListener('click', e=>{
+      e.stopPropagation();
+      const now = filterFavs();
+      const at = now.indexOf(full);
+      if(at === -1) now.push(full); else now.splice(at, 1);
+      saveFilterFavs(now);
+      draw();
+    });
+    right.appendChild(star);
+    if(opts.own){
+      const x = document.createElement('span');
+      x.textContent = '×';
+      x.title = 'Delete this style';
+      x.style.cssText = 'opacity:.75;font-size:17px;line-height:1;flex:0 0 auto;padding:0 2px;cursor:pointer;';
+      x.addEventListener('click', async e=>{
+        e.stopPropagation();
+        const ok = await confirmDialog('Delete the style "' + full + '"? It will be taken off every one of your customers who has it.', 'Delete');
+        if(!ok) return;
+        saveStyleList(type, styleList(type).filter(v => v !== full));
+        let changed = false;
+        customers.forEach(c => (c.equipment || []).forEach(it => { if(it && baseEquipmentType(it.type) === 'Filter' && it[F] === full){ it[F] = ''; changed = true; } }));
+        currentEquipmentItems.forEach(it => { if(it && baseEquipmentType(it.type) === 'Filter' && it[F] === full) it[F] = ''; });
+        if(changed) saveCustomers();
+        draw();
+        renderEquipmentTypeList();
+      });
+      right.appendChild(x);
+    }
+    b.appendChild(right);
+    b.addEventListener('click', ()=> choose(full));
+    // A name wider than its button slides across rather than being cut
+    try{ webMarqueeIfCut(t); }catch(e){}
+    return b;
+  }
+
+  function head(text, count, gold){
+    const h = document.createElement('div');
+    h.style.cssText = "font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:600;color:" + (gold ? '#B07D0A' : 'var(--teal-mid)')
+      + ';text-transform:uppercase;letter-spacing:0.07em;margin:13px 0 5px;display:flex;align-items:center;gap:7px;';
+    h.dataset.fmHead = text;
+    if(gold) h.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="#E0A21B" stroke="#E0A21B" stroke-width="2" stroke-linejoin="round" style="flex:0 0 auto;"><path d="M12 3.2l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.7l6.1-.9z"/></svg>';
+    h.appendChild(document.createTextNode(text));
+    const n = document.createElement('span');
+    n.style.cssText = 'color:var(--muted);font-weight:600;';
+    n.textContent = String(count);
+    h.appendChild(n);
+    return h;
+  }
+
+  function gridOf(){
+    const g = document.createElement('div');
+    g.style.cssText = 'display:grid;grid-template-columns:repeat(2,1fr);gap:7px;';
+    return g;
+  }
+
+  function rule(){
+    const r = document.createElement('div');
+    r.style.cssText = 'border-top:1px solid var(--line);margin:15px 0 0;';
+    return r;
+  }
+
+  function draw(){
+    drawBrands();
+    // Every word typed has to be in there somewhere, in any order, so "hayward c4030"
+    // finds Hayward SwimClear C4030 even though those words are not side by side
+    const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = v => { const low = String(v).toLowerCase(); return words.every(x => low.indexOf(x) !== -1); };
+    const bf = brandSel.value, sort = sortSel.value;
+    const favs = filterFavs();
+    const hits = rows.filter(r => (!tFilter || r.t === tFilter) && (!bf || r.b === bf) && hit(r.full));
+    // The company's own, which belong to no brand and no kind of filter
+    const ours = styleList(type).filter(v => !bf && hit(v));
+    const favHits = hits.filter(r => favs.indexOf(r.full) !== -1);
+    const favOurs = ours.filter(v => favs.indexOf(v) !== -1);
+    overlay.querySelector('#fmCount').textContent = (hits.length + ours.length)
+      + ((hits.length + ours.length) === 1 ? ' style' : ' styles')
+      + (tFilter ? ' · ' + tFilter : '') + (bf ? ' · ' + bf : '')
+      + (favHits.length + favOurs.length ? ' · ' + (favHits.length + favOurs.length) + ' favorite'
+          + (favHits.length + favOurs.length === 1 ? '' : 's') : '');
+    list.innerHTML = '';
+    if(favHits.length + favOurs.length){
+      list.appendChild(head('Favorites', favHits.length + favOurs.length, true));
+      const g = gridOf();
+      favOurs.slice().sort((a, b) => a.localeCompare(b, undefined, {numeric: true}))
+        .forEach(v => g.appendChild(pick(v, v, {own: true})));
+      favHits.slice().sort((a, b) => a.full.localeCompare(b.full, undefined, {numeric: true}))
+        .forEach(r => g.appendChild(pick(r.full, r.full, {tag: tFilter ? '' : r.t})));
+      list.appendChild(g);
+      list.appendChild(rule());
+    }
+    // A favorite is copied to the top, not moved: it stays where it always was,
+    // under its own brand, so the list never shuffles under you (Dec 6)
+    const restOurs = ours;
+    if(restOurs.length){
+      list.appendChild(head('Your own', restOurs.length));
+      const g = gridOf();
+      restOurs.forEach(v => g.appendChild(pick(v, v, {own: true})));
+      list.appendChild(g);
+    }
+    const rest = hits;
+    if(!rest.length && !restOurs.length && !(favHits.length + favOurs.length)){
+      const none = document.createElement('div');
+      none.style.cssText = 'font-size:12.5px;color:var(--muted);padding:14px 0;';
+      none.textContent = 'Nothing matches that. Type it in at the bottom to add it.';
+      list.appendChild(none);
+      return;
+    }
+    if(sort === 'model'){
+      if(!rest.length) return;
+      list.appendChild(head('All models', rest.length));
+      const g = gridOf();
+      rest.slice().sort((a, b) => a.m.localeCompare(b.m, undefined, {numeric: true}))
+        .forEach(r => g.appendChild(pick(r.full, r.full, {tag: tFilter ? '' : r.t})));
+      list.appendChild(g);
+      return;
+    }
+    const by = {};
+    rest.forEach(r => { (by[r.b] = by[r.b] || []).push(r); });
+    Object.keys(by).sort((a, b) => a.localeCompare(b)).forEach(bn=>{
+      list.appendChild(head(bn, by[bn].length));
+      const g = gridOf();
+      by[bn].forEach(r => g.appendChild(pick(r.m, r.full, {tag: tFilter ? '' : r.t})));
+      list.appendChild(g);
+    });
+  }
+
+  function add(){
+    const v = own.value.trim();
+    if(!v){ own.focus(); return; }
+    if(rows.some(r => r.full.toLowerCase() === v.toLowerCase())){
+      showToast('That one is already on the list — search for it above');
+      own.select();
+      return;
+    }
+    const mine = styleList(type);
+    if(mine.some(x => x.toLowerCase() === v.toLowerCase())){ showToast('That style is already there'); own.select(); return; }
+    mine.push(v);
+    saveStyleList(type, mine);
+    own.value = '';
+    draw();
+  }
+
+  overlay.querySelector('#fmAdd').addEventListener('click', add);
+  overlay.querySelector('#fmClose').addEventListener('click', shut);
+  own.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); add(); } if(e.key === 'Escape') shut(); });
+  q.addEventListener('input', draw);
+  q.addEventListener('keydown', e=>{ if(e.key === 'Escape') shut(); });
+  brandSel.addEventListener('change', draw);
+  sortSel.addEventListener('change', draw);
+  drawChips();
+  draw();
+}
+
 function openStyleWindow(type){
+  // A filter has its own window: the published models, narrowed to its kind (Dec 6)
+  if(baseEquipmentType(type) === 'Filter') return openFilterStyleWindow(type);
   const F = styleField(type), baseName = baseEquipmentType(type);
   const overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
@@ -2910,7 +3262,7 @@ function renderChoicePicker(container, type, options, choiceField, customField, 
     displayText.style.display = 'inline-flex';
     displayText.style.alignItems = 'center';
     displayText.style.justifyContent = 'center';
-    displayText.style.width = '140px';
+    displayText.style.width = '280px';
     displayText.style.overflow = 'hidden';
     displayText.style.textOverflow = 'ellipsis';
     displayText.style.whiteSpace = 'nowrap';
@@ -2975,6 +3327,7 @@ function renderChoicePicker(container, type, options, choiceField, customField, 
       optBtn.type = 'button';
       optBtn.className = 'btn btn-secondary';
       optBtn.style.width = 'auto';
+      optBtn.style.minWidth = '140px';
       optBtn.style.padding = '6px 11px';
       optBtn.style.fontSize = '14.4px';
       optBtn.textContent = opt;

@@ -2683,6 +2683,27 @@ function openPhotoFullSize(dataUrl, onDelete){
     bar.appendChild(del);
   }
 
+  // Downloading a photo happens here too (Dec 6): the photo is open, so it's clear
+  // which one is being saved. It used to be a button on the report's own row.
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.textContent = 'Download photo';
+  save.style.cssText = 'flex:0 0 auto;padding:12px 22px;font-size:15px;font-weight:600;border:none;'
+    + "border-radius:10px;background:#3E4746;color:#fff;cursor:pointer;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;";
+  save.addEventListener('click', (e)=>{
+    e.stopPropagation();                 // not a tap on the photo: the viewer stays open
+    try{
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = 'weir-photo-' + new Date().toISOString().slice(0, 10) + '.jpg';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('Photo downloaded');
+    }catch(err){ weirProblem('openPhotoFullSize', err); showToast('Could not download that photo'); }
+  });
+  bar.appendChild(save);
+
   const hint = document.createElement('div');
   hint.textContent = 'Tap the photo to close';
   // Solid: the same grey it looked before, with nothing showing through

@@ -138,7 +138,7 @@ function renderEquipmentTypeList(){
     lab.style.cssText = 'flex:1;min-width:0;font-size:16px;font-weight:700;padding-left:8px;';
     lab.innerHTML = 'System <span style="font-weight:500;font-size:12px;color:var(--muted);">whole equipment pad</span>';
     row.appendChild(lab);
-    if(anyService){ const gap = document.createElement('div'); gap.style.cssText = 'flex:0 0 140px;width:140px;'; row.appendChild(gap); }
+    if(anyService){ const gap = document.createElement('div'); gap.style.cssText = 'flex:0 0 280px;width:280px;'; row.appendChild(gap); }
     const nb = document.createElement('button');
     nb.type = 'button'; nb.className = 'btn btn-ghost';
     nb.style.cssText = 'width:72px;padding:6px 10px;font-size:12px;flex-shrink:0;';
@@ -322,7 +322,7 @@ function renderEquipmentTypeList(){
     const service = equipmentServiceFor(type, existingItem);
     if(anyService){
       const slot = document.createElement('div');
-      slot.style.cssText = 'flex:0 0 140px;width:140px;display:flex;';
+      slot.style.cssText = 'flex:0 0 280px;width:280px;display:flex;';
       if(service){
         const sb = equipmentServiceButton(type, service);
         sb.style.width = '100%'; sb.style.overflow = 'hidden'; sb.style.textOverflow = 'ellipsis';
@@ -360,7 +360,8 @@ function renderEquipmentTypeList(){
     photoBtn.style.width = '52px';
     photoBtn.style.padding = '0';
     photoBtn.style.justifyContent = 'flex-start';
-    const photoCount = existingItem ? existingItem.photos.length : 0;
+    // An item saved before photos were kept on equipment has no list at all (Dec 6)
+    const photoCount = existingItem && existingItem.photos ? existingItem.photos.length : 0;
     photoBtn.title = 'View or add photos';
     photoBtn.innerHTML = '📷' + (photoCount ? `<span style="font-size:11px;color:var(--muted);font-weight:600;">${photoCount}</span>` : '');
     photoBtn.addEventListener('click', (e)=>{

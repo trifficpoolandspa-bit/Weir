@@ -2277,7 +2277,6 @@ async function renderReport(customerId, readingId){
   document.getElementById('reportActions').dataset.readingId = readingId;
   document.getElementById('reportActions').dataset.type = 'skipped';
   document.getElementById('reportActions').dataset.photo = '';
-  document.getElementById('btnDownloadPhoto').style.display = 'none';
   document.getElementById('btnSharePhoto').style.display = 'none';
 }
 
@@ -2893,17 +2892,8 @@ async function adminVersion_renderFullCombinedReport(customerId, poolReadingId, 
   document.getElementById('reportActions').dataset.reportLabel = reportLabel;
   document.getElementById('reportActions').dataset.photo = attachablePhoto;
 
-  const downloadPhotoBtn = document.getElementById('btnDownloadPhoto');
   const sharePhotoBtn = document.getElementById('btnSharePhoto');
-  if(attachablePhoto){
-    downloadPhotoBtn.style.display = 'inline-flex';
-    downloadPhotoBtn.dataset.photo = attachablePhoto;
-    sharePhotoBtn.style.display = navigator.share ? 'inline-flex' : 'none';
-  } else {
-    downloadPhotoBtn.style.display = 'none';
-    downloadPhotoBtn.dataset.photo = '';
-    sharePhotoBtn.style.display = 'none';
-  }
+  sharePhotoBtn.style.display = attachablePhoto ? 'inline-flex' : 'none';
 
   if(photoCount > 1){
     showToast(photoCount + ' photos saved — only one can attach to the email automatically');
@@ -3084,17 +3074,8 @@ async function techVersion_renderFullCombinedReport(customerId, poolReadingId, s
   document.getElementById('reportActions').dataset.reportLabel = reportLabel;
   document.getElementById('reportActions').dataset.photo = attachablePhoto;
 
-  const downloadPhotoBtn = document.getElementById('btnDownloadPhoto');
   const sharePhotoBtn = document.getElementById('btnSharePhoto');
-  if(attachablePhoto){
-    downloadPhotoBtn.style.display = 'inline-flex';
-    downloadPhotoBtn.dataset.photo = attachablePhoto;
-    sharePhotoBtn.style.display = navigator.share ? 'inline-flex' : 'none';
-  } else {
-    downloadPhotoBtn.style.display = 'none';
-    downloadPhotoBtn.dataset.photo = '';
-    sharePhotoBtn.style.display = 'none';
-  }
+  sharePhotoBtn.style.display = attachablePhoto ? 'inline-flex' : 'none';
 
   if(photoCount > 1){
     showToast(photoCount + ' photos saved — only one can attach to the email automatically');

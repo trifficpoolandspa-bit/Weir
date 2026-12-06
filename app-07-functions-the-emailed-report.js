@@ -736,7 +736,7 @@ async function adminVersion_attemptAutoSend(customerId, type, manual){
   if(encodedBody.length > MAX_BODY_LENGTH){
     const shortNote = clipboardOk
       ? 'The full report is long, so it didn\'t fit in this draft. It has been copied to your clipboard — paste it here before sending.'
-      : 'The full report is long, so it didn\'t fit in this draft. Go back and tap "Copy report text", then paste it here before sending.';
+      : 'The full report is long, so it didn\'t fit in this draft. Copy it from the report screen, then paste it here before sending.';
     body = encodeURIComponent(shortNote);
   } else {
     body = encodedBody;
@@ -748,7 +748,7 @@ async function adminVersion_attemptAutoSend(customerId, type, manual){
   document.body.removeChild(link);
 
   if(photo){
-    showToast('Email opening — remember to attach the photo (see Download photo)');
+    showToast('Email opening — remember to attach the photo (open it to download)');
   } else if(encodedBody.length > MAX_BODY_LENGTH){
     showToast(clipboardOk ? 'Report copied — paste it into the email' : 'Copy the report, then paste it into the email');
   } else {
@@ -858,7 +858,7 @@ async function techVersion_attemptAutoSend(customerId, type, manual){
   if(encodedBody.length > MAX_BODY_LENGTH){
     const shortNote = clipboardOk
       ? 'The full report is long, so it didn\'t fit in this draft. It has been copied to your clipboard — paste it here before sending.'
-      : 'The full report is long, so it didn\'t fit in this draft. Go back and tap "Copy report text", then paste it here before sending.';
+      : 'The full report is long, so it didn\'t fit in this draft. Copy it from the report screen, then paste it here before sending.';
     body = encodeURIComponent(shortNote);
   } else {
     body = encodedBody;
@@ -870,7 +870,7 @@ async function techVersion_attemptAutoSend(customerId, type, manual){
   document.body.removeChild(link);
 
   if(photo){
-    showToast('Email opening — remember to attach the photo (see Download photo)');
+    showToast('Email opening — remember to attach the photo (open it to download)');
   } else if(encodedBody.length > MAX_BODY_LENGTH){
     showToast(clipboardOk ? 'Report copied — paste it into the email' : 'Copy the report, then paste it into the email');
   } else {

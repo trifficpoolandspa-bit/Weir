@@ -4477,6 +4477,16 @@ function replRowKey(f){
   return (f._office ? 'o' : f._wo ? 'w' : 'f') + ':' + f.id;
 }
 
+// Which heading a row sits under in the Replacements window (Dec 6): the group the
+// customer is in right now, whatever the record was written with. A customer put in a
+// group after their clean, and anything the office added, used to land on its own.
+function replGroupKey(f){
+  const cid = f && f.customerId;
+  if(cid == null) return '__none';
+  const g = (filterGroups || []).find(x => x && !x.solo && (x.customerIds || []).some(id => String(id) === String(cid)));
+  return g ? g.id : '__none';
+}
+
 // Put back the last part ticked for this customer, and draw the window again
 function replPutBack(rowKey, overlay){
   let at = -1;
@@ -4682,16 +4692,16 @@ function openFilterReplacements(){
   // Under each group, in the order the groups are listed
   const order = filterGroups.map(g => g.id);
   const byGroup = {};
-  done.forEach(f=>{ const k = f._office ? '__office' : f._wo ? '__wo' : (f.groupId || ''); (byGroup[k] = byGroup[k] || []).push(f); });
-  // Groups first, then work orders, then the office's own (Oct 10)
-  const rank = k => k === '__office' ? 1001 : k === '__wo' ? 1000 : (order.indexOf(k) === -1 ? 999 : order.indexOf(k));
+  done.forEach(f=>{ const k = replGroupKey(f); (byGroup[k] = byGroup[k] || []).push(f); });
+  // The groups in their own order, and whoever is in no group last (Dec 6)
+  const rank = k => k === '__none' ? 1001 : (order.indexOf(k) === -1 ? 1000 : order.indexOf(k));
   Object.keys(byGroup).sort((a, b) => rank(a) - rank(b))
     .forEach(k=>{
       const g = filterGroups.find(x => x.id === k);
       const head = document.createElement('div');
       head.style.cssText = "font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:600;color:var(--teal-mid);"
         + 'text-transform:uppercase;letter-spacing:0.07em;margin:12px 0 2px;';
-      head.textContent = k === '__office' ? 'Added by the office' : k === '__wo' ? 'Work orders' : g ? g.name : (byGroup[k][0].groupName || 'No group');
+      head.textContent = g ? (g.name || 'Group') : 'No group';
       head.dataset.fhead = k;
       box.appendChild(head);
       byGroup[k].forEach((f, i, all)=>{

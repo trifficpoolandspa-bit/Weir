@@ -569,7 +569,7 @@ function finishedTasksFor(customerId){
 }
 
 // A finished job's report gets the same buttons as a service report (Dec 2): Share report +
-// photo, Copy report text, Resend, Download .txt and Download photo. They work from what
+// photo and Resend. They work from what
 // the customer's email says, so what is copied, downloaded and resent is the same report.
 // `refs` are the job's photos. The Delete in the report itself stays the job's own.
 async function showJobReportActions(doc, customer, job, refs){
@@ -597,16 +597,8 @@ async function showJobReportActions(doc, customer, job, refs){
   acts.dataset.type = 'job';
   acts.dataset.canDelete = currentJobDelete ? '1' : '';
   acts.dataset.photo = srcs[0] || '';
-  const dl = document.getElementById('btnDownloadPhoto');
   const share = document.getElementById('btnSharePhoto');
-  if(srcs[0]){
-    dl.style.display = 'inline-flex';
-    dl.dataset.photo = srcs[0];
-    share.style.display = navigator.share ? 'inline-flex' : 'none';
-  } else {
-    dl.style.display = 'none'; dl.dataset.photo = '';
-    share.style.display = 'none';
-  }
+  share.style.display = srcs[0] ? 'inline-flex' : 'none';
 }
 
 // A finished task's report: what it was, the details, and the technician's notes
@@ -614,7 +606,6 @@ async function renderTaskReport(customerId, taskId){
   currentJobDelete = null;
   const out = document.getElementById('reportOutput');
   document.getElementById('reportActions').style.display = 'none';
-  document.getElementById('btnDownloadPhoto').style.display = 'none';
   document.getElementById('btnSharePhoto').style.display = 'none';
   const customer = customers.find(c => c.id === customerId);
   const t = finishedTasksFor(customerId).find(x => String(x.id) === String(taskId));
@@ -688,7 +679,6 @@ async function renderWorkOrderReport(customerId, jobId, isClean){
   const jobWord = isDrain ? 'pool drain' : isClean ? 'filter clean' : 'work order';
   const out = document.getElementById('reportOutput');
   document.getElementById('reportActions').style.display = 'none';
-  document.getElementById('btnDownloadPhoto').style.display = 'none';
   document.getElementById('btnSharePhoto').style.display = 'none';
   const customer = customers.find(c => c.id === customerId);
   const j = (isDrain ? poolDrainVisitsFor(customerId) : isClean ? filterCleanVisitsFor(customerId) : workOrderVisitsFor(customerId)).find(x => String(x.id) === String(jobId));
@@ -838,8 +828,7 @@ async function renderDateReport(customerId, dateStr){
   if(!poolReading && !spaReading && fountainRefs.length === 0){
     document.getElementById('reportOutput').innerHTML = '<div class="empty">No report found for this date.</div>';
     document.getElementById('reportActions').style.display = 'none';
-    document.getElementById('btnDownloadPhoto').style.display = 'none';
-    document.getElementById('btnSharePhoto').style.display = 'none';
+      document.getElementById('btnSharePhoto').style.display = 'none';
     return;
   }
 
@@ -861,8 +850,7 @@ async function refreshDateSelector(customerId){
     putReportBackHome(); drawReportRows();
     document.getElementById('reportOutput').innerHTML = '';
     document.getElementById('reportActions').style.display = 'none';
-    document.getElementById('btnDownloadPhoto').style.display = 'none';
-    document.getElementById('btnSharePhoto').style.display = 'none';
+      document.getElementById('btnSharePhoto').style.display = 'none';
     return;
   }
   availableReportDates = dates.map(d => d.dateStr);
@@ -916,7 +904,7 @@ function putReportBackHome(){
   if(!home || !out) return;
   out.innerHTML = '';
   if(acts) acts.style.display = 'none';
-  ['btnDownloadPhoto', 'btnSharePhoto'].forEach(id => { const b = document.getElementById(id); if(b) b.style.display = 'none'; });
+  { const b = document.getElementById('btnSharePhoto'); if(b) b.style.display = 'none'; }
   home.after(out);
   if(acts) out.after(acts);
 }
