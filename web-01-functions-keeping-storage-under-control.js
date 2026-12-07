@@ -3028,10 +3028,13 @@ function fcPickCustomersForDay(iso, after){
   const search = box.querySelector('[data-search]');
   const go = box.querySelector('[data-go]');
   const picked = new Set();
+  // Who does this one (Dec 7): their own technician to start, changeable per row
+  const chosenTech = {};
   const upd = ()=>{ go.textContent = picked.size > 1 ? 'Add ' + picked.size + ' customers to this day' : 'Add to this day'; };
   // Where in the route (Nov 2): the work order and task picker, for one customer;
   // with more than one, each goes under its own customer
-  const ownTech = id => String((customers.find(x => x && x.id === id) || {}).technicianId || '');
+  const ownTech = id => chosenTech[id] !== undefined ? chosenTech[id]
+    : String((customers.find(x => x && x.id === id) || {}).technicianId || '');
   const rp = makeRoutePlace({host: 'fcpRpHost', active: ()=> true, date: ()=> iso,
     techIds: ()=> Array.from(new Set(Array.from(picked).map(ownTech).filter(Boolean))),
     customerIds: ()=> Array.from(picked),
@@ -3053,9 +3056,25 @@ function fcPickCustomersForDay(iso, after){
       cb.addEventListener('change', ()=>{ if(cb.checked) picked.add(c.id); else picked.delete(c.id); upd(); rp.refresh(); });
       const nm = document.createElement('b'); nm.textContent = displayName(c.name);
       nm.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-      const tech = document.createElement('span');
-      tech.style.cssText = 'margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;';
-      tech.textContent = technicianNameById(c.technicianId) || 'No technician';
+      // Changeable right here, starting on whoever the customer already has
+      const tech = document.createElement('select');
+      tech.dataset.rowTech = c.id;
+      tech.style.cssText = 'margin-left:auto;flex:0 0 auto;width:auto;max-width:152px;padding:3px 22px 3px 8px;'
+        + 'font-size:12px;height:auto;border-radius:7px;color:var(--ink);background-position:right 6px center;';
+      const opt = (v, t)=>{ const o = document.createElement('option'); o.value = v; o.textContent = t; tech.appendChild(o); };
+      opt('', 'No technician');
+      technicians.slice().sort((x, y) => String(x.name || '').localeCompare(String(y.name || ''), undefined, {sensitivity: 'base'}))
+        .forEach(t => { if(t && t.id) opt(String(t.id), t.name || 'Technician'); });
+      const startTech = chosenTech[c.id] !== undefined ? chosenTech[c.id] : String(c.technicianId || '');
+      tech.value = startTech;
+      if(tech.value !== startTech) tech.value = '';
+      tech.title = 'Who does this filter clean';
+      tech.addEventListener('click', ev => ev.preventDefault());   // the row is a label: don't tick on a press here
+      tech.addEventListener('change', ()=>{
+        chosenTech[c.id] = tech.value;
+        if(!picked.has(c.id)){ picked.add(c.id); cb.checked = true; upd(); }
+        rp.refresh();
+      });
       row.appendChild(cb); row.appendChild(nm); row.appendChild(tech);
       listEl.appendChild(row);
     });
@@ -3073,10 +3092,16 @@ function fcPickCustomersForDay(iso, after){
     // Straight to the app (Nov 2), as + Single filter clean does
     const wasSent = !!g.finalized;
     g.custPlace = g.custPlace || {};
+    g.custTech = g.custTech || {};
     picked.forEach(id=>{
       if((g.customerIds || []).indexOf(id) === -1) g.customerIds.push(id);
       if(typeof place === 'string') g.custPlace[id] = place; else delete g.custPlace[id];
       if(g.custHold) delete g.custHold[id];
+      // Who was chosen on the row (Dec 7). Left on their own technician, nothing
+      // is recorded, so a later change to the customer still follows through.
+      const want = chosenTech[id];
+      const own = String((customers.find(x => x && x.id === id) || {}).technicianId || '');
+      if(want !== undefined && want !== own) g.custTech[id] = want; else delete g.custTech[id];
     });
     if(!wasSent){
       // Anyone already on that day's list but not sent yet stays as they were
