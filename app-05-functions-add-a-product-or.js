@@ -2924,7 +2924,7 @@ function acalDraw(){
       if(!n) return;
       const st = acalTagState(rows);
       const t = document.createElement('span');
-      // In its job's colour, with a dot for where it's up to (Oct 28)
+      // In its job's color, with a dot for where it's up to (Oct 28)
       t.style.cssText = "position:relative;font-family:'JetBrains Mono',monospace;font-size:8.5px;font-weight:700;padding:1px 3px;border-radius:4px;line-height:1.25;"
         + 'color:' + ACAL_TAGS[k][3] + ';background:' + ACAL_TAGS[k][2] + ';box-shadow:inset 0 0 0 1px ' + ACAL_TAGS[k][3] + '55;';
       t.textContent = ACAL_TAGS[k][0] + (n > 1 ? ' ' + n : '');

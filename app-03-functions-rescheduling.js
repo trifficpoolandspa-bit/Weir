@@ -758,7 +758,7 @@ function openReplacementsPicker(current, onDone){
   document.body.appendChild(overlay);
 }
 
-// Each kind's colour, as the website's Quotes & Orders tags (Oct 3):
+// Each kind's color, as the website's Quotes & Orders tags (Oct 3):
 // work order slate, filter clean gold, task sage. [pale background, text]
 // A work order with a filter clean on it shows as a filter clean job (Nov 1):
 // gold, the filter clean icon, FC on the calendar

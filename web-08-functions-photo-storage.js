@@ -1097,10 +1097,27 @@ function collectReminders(){
       }
     }
     if(allDone || g.finalized) return;
+    // "Not scheduled yet" means exactly that (Dec 7): a group that was put on a
+    // day has clean records for it, so it is not unscheduled whatever became of
+    // those cleans. Without this, pausing or reviving a customer made a finished
+    // group look unfinished and an old due date came back as a fresh alert.
+    const anyRecord = (lsGet('scheduledFilterCleans') || [])
+      .some(f => f && !f.reopened && f.groupId === g.id && f.date === g.date);
+    if(anyRecord) return;
     out.push({id: 'remfc:' + g.id + ':' + g.date, kind: 'reminder', remind: 'filters', groupId: g.id,
       customerId: '', name: g.name || 'Filter clean group', t: new Date(g.date + 'T08:00:00').getTime(), tech: '',
       notes: 'Filter cleans ' + (g.date < today ? 'were due ' : 'due ') + pdDate(g.date, true) + ' for ' + n + (n === 1 ? ' customer' : ' customers') + ' \u2014 not scheduled yet',
       bodyLabel: 'Filter cleans'});
+    // One reminder, then one more a week on if it is still not on the calendar,
+    // and nothing after that
+    if(g.date <= pdAddDays(today, -REMINDER_GROUP_DAYS)){
+      out.push({id: 'remfcwk:' + g.id + ':' + g.date, kind: 'reminder', remind: 'filters', groupId: g.id,
+        customerId: '', name: g.name || 'Filter clean group',
+        t: new Date(pdAddDays(g.date, REMINDER_GROUP_DAYS) + 'T08:00:00').getTime(), tech: '',
+        notes: 'Still not scheduled \u2014 filter cleans were due ' + pdDate(g.date, true) + ' for ' + n
+          + (n === 1 ? ' customer' : ' customers') + '. This is the last reminder for that date.',
+        bodyLabel: 'Filter cleans'});
+    }
   });
   return out;
 }

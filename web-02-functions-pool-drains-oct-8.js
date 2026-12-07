@@ -2365,7 +2365,9 @@ function pdExtraTag(li, onRemove){
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'pd-xtag-x';
-    x.textContent = '\u00d7';
+    // A bin, since this takes the item away (Dec 7)
+    x.innerHTML = '<svg class="weir-bin" viewBox="0 0 24 24" aria-hidden="true" style="width:13px;height:13px;display:block;">'
+      + '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
     x.title = 'Take this off';
     x.setAttribute('aria-label', 'Take ' + txt.textContent + ' off');
     x.addEventListener('click', ev=>{ ev.stopPropagation(); onRemove(); });
@@ -2927,7 +2929,7 @@ function calStateDot(state){
 
 function calNameChip(text, state, title, ty){
   const chip = document.createElement('div');
-  // Always in its job's colour with a dot at the right for where it's up to
+  // Always in its job's color with a dot at the right for where it's up to
   // (Nov 1). A work order with a filter clean or drain in it is tagged "WO FC"
   // or "WO PD": it's coloured as a work order. (That combined tag used to miss
   // the colours and fall back to a solid green chip with a tick; that's gone.)

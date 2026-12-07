@@ -1158,7 +1158,7 @@ let replUndo = [];                  // parts ticked in the Replacements window t
 const DEFAULT_BROADCAST_TEMPLATES = [
   {
     id: 'bt_storm', category: 'Weather', name: 'Storm warning',
-    subject: 'Storm warning — a quick favour for your pool',
+    subject: 'Storm warning — a quick favor for your pool',
     body: 'Hi there,\n\n'
       + 'The weather coming through is putting an unusual amount of debris into pools, '
       + 'which can pull the chemistry out of balance quickly.\n\n'
@@ -1234,6 +1234,23 @@ const DEFAULT_BROADCAST_TEMPLATES = [
 // word-for-word the same takes the new, friendlier default; any the
 // business has edited are left exactly as they are.
 const OLD_BROADCAST_DEFAULTS = [
+  {
+    // What bt_storm shipped with from Oct 11 until Dec 7: the same message, with
+    // the British spelling in the subject line
+    id: 'bt_storm', category: 'Weather', name: 'Storm warning',
+    subject: 'Storm warning \u2014 a quick favour for your pool',
+    body: 'Hi there,\n\n'
+      + 'The weather coming through is putting an unusual amount of debris into pools, '
+      + 'which can pull the chemistry out of balance quickly.\n\n'
+      + 'If you have a moment before your next service, please do two things:\n\n'
+      + '1. Turn your system on and leave it running. The skimmer catches most debris '
+      + 'while it is still floating.\n'
+      + '2. Empty your skimmer and pump baskets. A full basket stops the skimmer working '
+      + 'at all, and anything that sinks has to be vacuumed or skimmed out by hand.\n\n'
+      + 'This makes a real difference to how clear your water stays and keeps the '
+      + 'chemistry where it should be.\n\n'
+      + 'Thank you,\n' + '{company}'
+  },
   {
     id: 'bt_storm', category: 'Weather', name: 'Storm warning',
     subject: 'Storm warning \u2014 a quick favour for your pool',
@@ -1891,7 +1908,7 @@ var PD_DAY_KINDS = [['PD', 'Drains'], ['CR', 'Clean & refill'], ['FC', 'Filter c
 // A calendar name (Oct 18): the Jobs badge colours, white text. Not sent the
 // Expired grey, in the app the Pending gold, done the Approved green with a
 // tick. ty is what it is: FC, PD, WO or TK.
-// Each job's own colour (Oct 28), as on Today and in the app's calendar: filter
+// Each job's own color (Oct 28), as on Today and in the app's calendar: filter
 // clean gold, drain blue, work order grey, task green
 const CAL_JOB_COLOURS = {FC: ['#FBF1DD', '#8A5E0B'], PD: ['#C3DEF3', '#174C78'], CR: ['#8EC5F5', '#0D3A66'], WO: ['#E9EEF0', '#3E5560'], TK: ['#C9EBC3', '#24601F']};
 

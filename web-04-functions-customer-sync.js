@@ -1961,8 +1961,12 @@ function renderTaskChips(){
 
     const x = document.createElement('button');
     x.type = 'button';
-    x.textContent = '\u00d7';
-    x.style.cssText = 'border:none;background:none;color:var(--rust);font-size:15px;'
+    // A bin, since this takes the customer off the task (Dec 7)
+    x.innerHTML = '<svg class="weir-bin" viewBox="0 0 24 24" aria-hidden="true" style="width:13px;height:13px;display:block;">'
+      + '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
+    x.title = 'Take ' + displayName(cust.name) + ' off this task';
+    x.setAttribute('aria-label', x.title);
+    x.style.cssText = 'border:none;background:none;color:var(--rust);display:inline-flex;align-items:center;'
       + 'line-height:1;cursor:pointer;padding:0;';
     x.addEventListener('click', ()=>{
       taskPicked.delete(id);
@@ -2919,30 +2923,46 @@ function renderLineItems(){
     addPs.type = 'button';
     addPs.className = 'line-add-ps';
     addPs.innerHTML = '<span style="font-size:14px;line-height:1;margin-right:4px;">+</span>Add to Products &amp; Services';
-    addPs.style.cssText = 'display:none;position:absolute;right:7px;top:50%;transform:translateY(-50%);align-items:center;padding:5px 10px;border-radius:999px;'
-      + 'border:1.5px solid #9CC5BF;background:var(--teal-pale);color:var(--teal-deep);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;width:auto;margin:0;z-index:2;';
-    descWrap.appendChild(addPs);
+    // Under the line rather than inside the box (Dec 7): sitting on top of the
+    // description hid the name being typed and the quantity beside it
+    addPs.style.cssText = 'display:none;align-items:center;padding:5px 10px;border-radius:999px;'
+      + 'border:1.5px solid #9CC5BF;background:var(--teal-pale);color:var(--teal-deep);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;width:auto;margin:0;';
+    const psLine = document.createElement('div');
+    psLine.style.cssText = 'display:none;margin:-4px 44px 8px 0;';
+    psLine.appendChild(addPs);
     const psHas = v => (productsServices || []).some(p => p && String(p.name || '').trim().toLowerCase() === v);
     const drawAddPs = ()=>{
       const v = descInput.value.trim().toLowerCase();
       const show = !!v && !psHas(v);
       addPs.style.display = show ? 'inline-flex' : 'none';
-      descInput.style.paddingRight = show ? (addPs.offsetWidth + 16) + 'px' : '';
+      psLine.style.display = show ? 'block' : 'none';
     };
     addPs.addEventListener('mousedown', e => e.preventDefault());
     addPs.addEventListener('click', e=>{
       e.preventDefault(); e.stopPropagation();
       openProductServiceModal({name: descInput.value.trim(), price: item.price, detail: item.detail, onSaved: saved=>{
-        // Renamed in the window: the line takes the new name; its price and
-        // description stay as they are on the line
+        // What was typed in the window lands on the line (Dec 7): the name, and
+        // the price, since a price put in there was meant for this line. A price
+        // left empty leaves whatever the line already had.
         if(saved.name !== descInput.value){
           const keepPrice = item.price, keepDetail = item.detail;
           descInput.value = saved.name;
           descInput.dispatchEvent(new Event('input', {bubbles: true}));
           if(keepPrice !== '' && keepPrice !== undefined){ item.price = keepPrice; priceInput.value = keepPrice; }
           if(keepDetail){ item.detail = keepDetail; detailBox.value = keepDetail; detailLine.style.display = 'block'; fitDetail(); }
-          recalcWorkOrderTotal();
         }
+        const given = String(saved.price === undefined || saved.price === null ? '' : saved.price).trim();
+        if(given !== ''){
+          item.price = given;
+          priceInput.value = given;
+        }
+        if(saved.detail && !String(item.detail || '').trim()){
+          item.detail = saved.detail;
+          detailBox.value = saved.detail;
+          detailLine.style.display = 'block';
+          fitDetail();
+        }
+        recalcWorkOrderTotal();
         drawAddPs();
       }});
     });
@@ -3050,7 +3070,10 @@ function renderLineItems(){
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'btn btn-ghost fountain-remove';
-    removeBtn.textContent = '×';
+    // The same bin as everywhere else, since this takes the line away (Dec 7)
+    removeBtn.title = 'Remove this line';
+    removeBtn.setAttribute('aria-label', 'Remove this line');
+    removeBtn.innerHTML = WEIR_BIN_SVG;
     removeBtn.addEventListener('click', ()=>{
       currentLineItems.splice(i, 1);
       renderLineItems();
@@ -3062,6 +3085,7 @@ function renderLineItems(){
     row.appendChild(priceWrap);
     row.appendChild(removeBtn);
     container.appendChild(row);
+    container.appendChild(psLine);
     container.appendChild(detailLine);
   });
 

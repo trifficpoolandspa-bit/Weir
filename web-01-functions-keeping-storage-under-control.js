@@ -1792,7 +1792,7 @@ function openProductServiceModal(opts){
           <input type="checkbox" id="psExtraCharge" style="width:18px;height:18px;margin:0;cursor:pointer;"> Extra charge chemical
         </label>
       </div>
-      <!-- Ticked: its billing abbreviation and colour, as on the list (Nov 1) -->
+      <!-- Ticked: its billing abbreviation and color, as on the list (Nov 1) -->
       <div data-for="extra" style="display:none;">
         <div class="field"><label>Abbreviation</label><input id="psAbbr" maxlength="4" placeholder="e.g. MA">
           <div style="font-size:11.5px;color:var(--muted);margin-top:4px;">Four characters at most. It has to fit the billing column.</div></div>
@@ -2810,7 +2810,9 @@ function renderEmailHistory(){
     head.className = 'cust-row';
     head.style.cursor = 'pointer';
     head.addEventListener('click', ()=>{
-      if(isOpen) openEmailHistKeys.delete(g.key); else openEmailHistKeys.add(g.key);
+      // One customer open at a time (Dec 7): opening one closes whoever was open
+      openEmailHistKeys.clear();
+      if(!isOpen) openEmailHistKeys.add(g.key);
       renderEmailHistory();
     });
     const meta = [g.shown.length + (g.shown.length === 1 ? ' email' : ' emails'), g.email].filter(Boolean);
@@ -2886,7 +2888,8 @@ function renderEmailHistory(){
       b.style.cssText = 'min-width:30px;height:30px;padding:0 8px;border-radius:8px;font-size:' + (typeof text === 'number' ? '13px;font-weight:600;font-family:\'JetBrains Mono\',monospace;' : '15px;')
         + (cur ? 'background:var(--teal-deep);color:#fff;border:1px solid var(--teal-deep);cursor:pointer;'
           : 'background:#fff;border:1px solid var(--line);' + (dead ? 'color:var(--line);cursor:default;' : 'color:var(--ink);cursor:pointer;'));
-      if(!dead) b.addEventListener('click', ()=>{ emailHistPage = to; renderEmailHistory(); });
+      // Changing page starts fresh: nothing stays open from the page you left (Dec 7)
+      if(!dead) b.addEventListener('click', ()=>{ emailHistPage = to; openEmailHistKeys.clear(); renderEmailHistory(); });
       return b;
     };
     pager.appendChild(pageBtn('‹', emailHistPage - 1, false, 'Previous page'));
@@ -3135,8 +3138,13 @@ function openSingleFilterClean(){
       chip.style.cssText = 'display:inline-flex;align-items:center;gap:6px;background:var(--teal-pale);color:var(--ink);font-size:12.5px;font-weight:600;padding:5px 9px;border-radius:8px;';
       chip.textContent = displayName(c.name);
       const x = document.createElement('button');
-      x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', 'Remove');
-      x.style.cssText = 'border:0;background:none;padding:0 2px;font-size:15px;line-height:1;cursor:pointer;color:var(--muted);';
+      // A bin, since this takes the customer off the clean (Dec 7)
+      x.type = 'button';
+      x.innerHTML = '<svg class="weir-bin" viewBox="0 0 24 24" aria-hidden="true" style="width:13px;height:13px;display:block;">'
+      + '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
+      x.title = 'Take ' + displayName(c.name) + ' off this clean';
+      x.setAttribute('aria-label', x.title);
+      x.style.cssText = 'border:0;background:none;padding:0 2px;display:inline-flex;align-items:center;line-height:1;cursor:pointer;color:var(--rust);';
       x.addEventListener('click', ()=>{ picked.splice(picked.indexOf(id), 1); drawChips(); });
       chip.appendChild(x);
       chips.appendChild(chip);
@@ -3233,10 +3241,14 @@ function loadBroadcastTemplates(){
   // Saved with the old spelling (before Nov 1): read as Uncategorized
   if(Array.isArray(saved)) saved.forEach(t=>{ if(t && t.category === 'Uncategorised') t.category = 'Uncategorized'; });
   if(Array.isArray(saved) && saved.length) return saved.map(t=>{
-    const was = t && OLD_BROADCAST_DEFAULTS.find(o => o.id === t.id);
+    // Every wording this one has shipped with, not just the first (Dec 7): a
+    // template rewritten more than once left later copies stuck on the old text
+    const olds = t ? OLD_BROADCAST_DEFAULTS.filter(o => o.id === t.id) : [];
     const now = t && DEFAULT_BROADCAST_TEMPLATES.find(o => o.id === t.id);
     // Compared after {company} is filled, so a copy saved with the name in it still matches
-    if(was && now && fill(t).body === fill(was).body && fill(t).subject === fill(was).subject) return fill(Object.assign({}, t, {subject: now.subject, body: now.body}));
+    const mine = t ? fill(t) : null;
+    if(now && olds.some(was => mine.body === fill(was).body && mine.subject === fill(was).subject))
+      return fill(Object.assign({}, t, {subject: now.subject, body: now.body}));
     return fill(t);
   });
   return DEFAULT_BROADCAST_TEMPLATES.map(fill);
@@ -5255,7 +5267,10 @@ function renderFilterGroups(){
     const fillSub = ()=>{
       const n = (g.customerIds || []).length;
       const tech = technicianNameById(g.technicianId) || 'No technician';
-      sub.textContent = n + (n === 1 ? ' customer' : ' customers') + ' \u00b7 ' + tech;
+      // How many are paused, so the row says why it is scheduling fewer than it lists (Dec 7)
+      const held = (g.customerIds || []).filter(cid => fgPaused(g, cid)).length;
+      sub.textContent = n + (n === 1 ? ' customer' : ' customers')
+        + (held ? ' \u00b7 ' + held + ' paused' : '') + ' \u00b7 ' + tech;
       dateCol.textContent = g.date ? new Date(g.date + 'T12:00:00').toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'}) : 'No date';
     };
     fillSub();

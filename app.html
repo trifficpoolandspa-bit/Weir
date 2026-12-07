@@ -421,6 +421,9 @@ textarea{min-height:52px;resize:vertical;}
 #reportActions[data-type="job"]:not([data-can-delete="1"]) #btnDeleteReport{display:none !important;}
 /* A day in the service history table opens its report (Dec 3) */
 .recent-table [data-report-key]{cursor:pointer;}
+/* The same 8px that separates the rows, above the report and above its buttons (Dec 7) */
+#reportOutput:not(:empty){margin-top:8px;}
+#reportActions{margin-top:8px;}
 .recent-table th[data-report-key]:active,.recent-table td[data-report-key]:active{background:#E3EFEC;}
 /* Serviced rows are dropdowns (Nov 16): tap a row for Reschedule, Corrections and View report */
 .serviced-item{border-bottom:1px solid var(--line);}
