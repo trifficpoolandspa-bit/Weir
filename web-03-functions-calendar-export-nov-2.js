@@ -2291,8 +2291,9 @@ async function openFilterEmailEditor(onSaved){
     + 'display:flex;align-items:center;justify-content:center;z-index:210;padding:18px;';
 
   const card = document.createElement('div');
+  // The buttons stay put at the bottom and only the email itself scrolls (Dec 7)
   card.style.cssText = 'background:#fff;border-radius:14px;padding:20px;max-width:560px;'
-    + 'width:100%;max-height:86vh;overflow-y:auto;';
+    + 'width:100%;max-height:86vh;overflow:hidden;display:flex;flex-direction:column;';
 
   card.innerHTML = '<h2 style="margin:0 0 6px;">Edit the filter clean email</h2>'
     + '<p style="font-size:12.5px;color:var(--muted);margin:0 0 14px;">'
@@ -2335,9 +2336,16 @@ async function openFilterEmailEditor(onSaved){
   body.addEventListener('input', drawPreview);
   drawPreview();
 
+  // Everything above the buttons becomes the part that scrolls. The side padding
+  // moves onto it so a scroll bar sits at the card's edge, not inside the text.
+  const scrollPart = document.createElement('div');
+  scrollPart.style.cssText = 'flex:1 1 auto;overflow-y:auto;min-height:0;margin:0 -20px;padding:0 20px;';
+  while(card.firstChild) scrollPart.appendChild(card.firstChild);
+  card.appendChild(scrollPart);
+
   const row = document.createElement('div');
   row.className = 'btn-row';
-  row.style.marginTop = '16px';
+  row.style.cssText = 'flex:0 0 auto;margin:0;padding-top:14px;border-top:1px solid var(--line);background:#fff;';
 
   const save = document.createElement('button');
   save.className = 'btn btn-primary';

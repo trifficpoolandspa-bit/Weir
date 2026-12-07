@@ -2813,6 +2813,23 @@ function saveFilterFavs(list){
   lsSet('equipmentChoices', store);
 }
 
+// The last ten filter styles chosen, newest first. Kept for the company beside
+// the favorites, so whatever anyone picked lately is a press away on the next
+// customer without having to star it (Dec 7).
+function filterRecents(){
+  const store = lsGet('equipmentChoices') || {};
+  return Array.isArray(store.__filterRecent) ? store.__filterRecent.slice() : [];
+}
+
+function rememberFilterChoice(value){
+  if(!value) return;
+  const list = filterRecents().filter(v => v !== value);
+  list.unshift(value);
+  const store = lsGet('equipmentChoices') || {};
+  store.__filterRecent = list.slice(0, 10);
+  lsSet('equipmentChoices', store);
+}
+
 // A star, filled when it is a favorite
 function filterStarSvg(on){
   return '<svg viewBox="0 0 24 24" width="15" height="15" fill="' + (on ? '#FFC94A' : 'none') + '" stroke="'
@@ -2909,6 +2926,7 @@ function openFilterStyleWindow(type){
   function choose(value){
     const it = ensureEquipmentItem(type);
     it[F] = value;
+    rememberFilterChoice(value);
     persistCurrentEquipmentItems();
     shut();
     renderEquipmentTypeList();
@@ -3026,12 +3044,13 @@ function openFilterStyleWindow(type){
     return b;
   }
 
-  function head(text, count, gold){
+  function head(text, count, gold, clock){
     const h = document.createElement('div');
     h.style.cssText = "font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:600;color:" + (gold ? '#B07D0A' : 'var(--teal-mid)')
       + ';text-transform:uppercase;letter-spacing:0.07em;margin:13px 0 5px;display:flex;align-items:center;gap:7px;';
     h.dataset.fmHead = text;
     if(gold) h.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="#E0A21B" stroke="#E0A21B" stroke-width="2" stroke-linejoin="round" style="flex:0 0 auto;"><path d="M12 3.2l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.7l6.1-.9z"/></svg>';
+    else if(clock) h.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="var(--teal-mid)" stroke-width="2.4" style="flex:0 0 auto;"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg>';
     h.appendChild(document.createTextNode(text));
     const n = document.createElement('span');
     n.style.cssText = 'color:var(--muted);font-weight:600;';
@@ -3065,12 +3084,23 @@ function openFilterStyleWindow(type){
     const ours = styleList(type).filter(v => !bf && hit(v));
     const favHits = hits.filter(r => favs.indexOf(r.full) !== -1);
     const favOurs = ours.filter(v => favs.indexOf(v) !== -1);
+    // The last ten chosen, newest first, and only ones this list could show anyway
+    const recent = filterRecents().filter(v => hits.some(r => r.full === v) || ours.indexOf(v) !== -1);
     overlay.querySelector('#fmCount').textContent = (hits.length + ours.length)
       + ((hits.length + ours.length) === 1 ? ' style' : ' styles')
       + (tFilter ? ' · ' + tFilter : '') + (bf ? ' · ' + bf : '')
       + (favHits.length + favOurs.length ? ' · ' + (favHits.length + favOurs.length) + ' favorite'
           + (favHits.length + favOurs.length === 1 ? '' : 's') : '');
     list.innerHTML = '';
+    if(recent.length){
+      const rh = head('Recent', recent.length, false, true);
+      rh.style.marginTop = '2px';
+      list.appendChild(rh);
+      const g = gridOf();
+      recent.forEach(v => g.appendChild(pick(v, v, {own: ours.indexOf(v) !== -1})));
+      list.appendChild(g);
+      list.appendChild(rule());
+    }
     if(favHits.length + favOurs.length){
       list.appendChild(head('Favorites', favHits.length + favOurs.length, true));
       const g = gridOf();
@@ -3091,7 +3121,7 @@ function openFilterStyleWindow(type){
       list.appendChild(g);
     }
     const rest = hits;
-    if(!rest.length && !restOurs.length && !(favHits.length + favOurs.length)){
+    if(!rest.length && !restOurs.length && !(favHits.length + favOurs.length) && !recent.length){
       const none = document.createElement('div');
       none.style.cssText = 'font-size:12.5px;color:var(--muted);padding:14px 0;';
       none.textContent = 'Nothing matches that. Type it in at the bottom to add it.';
