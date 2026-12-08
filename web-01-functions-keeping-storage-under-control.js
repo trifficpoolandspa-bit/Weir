@@ -1560,12 +1560,23 @@ function renderInventoryList(){
     name.style.cssText = 'flex:2 1 0;min-width:0;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:9px;'
       + 'background:var(--surface-alt);color:var(--ink);font-size:15px;line-height:1.3;overflow:hidden;white-space:nowrap;';
 
-    const brand = document.createElement('input');
-    brand.value = row.brand || '';
-    brand.placeholder = 'Brand';
-    brand.style.cssText = 'flex:0 0 120px;width:120px;min-width:0;';
-    brand.addEventListener('input', ()=>{ invSet(row, {brand: brand.value}); });
-    brand.addEventListener('change', invDrawBrandFilter);
+    // Brand is chosen from a small window (Dec 8): the brands already entered, or a new one
+    const brand = document.createElement('button');
+    brand.type = 'button';
+    brand.className = 'pill';
+    brand.style.cssText = 'flex:0 0 120px;width:120px;box-sizing:border-box;margin-right:0;padding:9px 12px;font-size:12.5px;border:none;cursor:pointer;text-align:center;overflow:hidden;white-space:nowrap;font-family:inherit;';
+    const drawBrand = ()=>{
+      brand.innerHTML = '';
+      const t = document.createElement('span');
+      t.className = 'pd-scroll-name';
+      t.style.cssText = 'display:block;overflow:hidden;white-space:nowrap;' + (row.brand ? '' : 'color:var(--muted);font-weight:500;');
+      t.textContent = row.brand || 'Choose brand';
+      brand.title = row.brand ? 'Brand: ' + row.brand + ' \u2014 press to change' : 'Press to choose a brand';
+      brand.appendChild(t);
+      webMarqueeIfCut(t);
+    };
+    drawBrand();
+    brand.addEventListener('click', ()=> openInventoryBrandWindow(row, ()=>{ drawBrand(); invDrawBrandFilter(); }));
 
     const status = document.createElement('span');
     status.style.cssText = 'flex:1 1 0;min-width:0;margin-left:0;';
@@ -1671,6 +1682,61 @@ function invRefreshFromSync(){
   } else {
     renderInventoryList();
   }
+}
+
+// The window that sets a line's brand: press one already entered, or type a new one
+function openInventoryBrandWindow(row, done){
+  const info = invInfo(row);
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div class="confirm-box" style="max-width:440px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 4px;"><h3 style="font-size:15px;margin:0;">Brand</h3>'
+    + '<button type="button" id="invBrandClose" aria-label="Close" title="Close" style="flex:0 0 auto;width:28px;height:28px;padding:0;border-radius:50%;border:1.5px solid var(--line);background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;">'
+    + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--teal-deep)" stroke-width="2.6" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>'
+    + '<p style="font-size:11.5px;color:var(--muted);margin:0 0 12px;">For ' + esc(info.name) + '. Press a brand you have used, or type a new one below.</p>'
+    + '<div id="invBrandChips" style="display:flex;gap:6px;flex-wrap:wrap;overflow-y:auto;min-height:0;flex:1;padding:0 3px 4px;margin:0 -3px;"></div>'
+    + '<div style="display:flex;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">'
+    + '<input id="invBrandNew" placeholder="Not listed? Type a new brand" maxlength="40" autocomplete="off" style="flex:1;min-width:0;">'
+    + '<button type="button" class="btn btn-primary" id="invBrandSet" style="width:auto;flex:0 0 auto;padding:9px 18px;">Set brand</button></div></div>';
+  document.body.appendChild(overlay);
+  const box = overlay.querySelector('#invBrandChips'), typed = overlay.querySelector('#invBrandNew');
+  const shut = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+  overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  overlay.querySelector('#invBrandClose').addEventListener('click', shut);
+  const choose = value=>{ invSet(row, {brand: value}); shut(); done(); };
+  const chip = (text, on, go)=>{
+    const c = document.createElement('button');
+    c.type = 'button';
+    c.textContent = text;
+    c.style.cssText = 'padding:5px 12px;border-radius:999px;border:1px solid ' + (on ? 'var(--teal-deep)' : 'var(--line)')
+      + ';background:' + (on ? 'var(--teal-deep)' : '#fff') + ';color:' + (on ? '#fff' : 'var(--teal-deep)')
+      + ';font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;';
+    c.addEventListener('click', go);
+    return c;
+  };
+  const draw = ()=>{
+    box.innerHTML = '';
+    const t = typed.value.trim().toLowerCase();
+    const names = invBrands().filter(n => !t || n.toLowerCase().includes(t));
+    if(row.brand && !t) box.appendChild(chip('No brand', false, ()=> choose('')));
+    names.forEach(n => box.appendChild(chip(n, n.toLowerCase() === String(row.brand || '').toLowerCase(), ()=> choose(n))));
+    if(!names.length){
+      const none = document.createElement('div');
+      none.style.cssText = 'font-size:12.5px;color:var(--muted);padding:4px 2px;';
+      none.textContent = t ? 'No brand like that yet — press Set brand to add it.' : 'No brands entered yet — type the first one below.';
+      box.appendChild(none);
+    }
+  };
+  typed.addEventListener('input', draw);
+  overlay.querySelector('#invBrandSet').addEventListener('click', ()=>{
+    const v = typed.value.trim();
+    if(!v) return;
+    // A brand already entered keeps its spelling, however it was typed
+    const same = invBrands().find(n => n.toLowerCase() === v.toLowerCase());
+    choose(same || v);
+  });
+  draw();
+  try{ typed.focus(); }catch(e){}
 }
 
 // The window that adds products and chemicals to inventory: tick any number
