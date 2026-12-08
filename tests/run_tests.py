@@ -1719,6 +1719,485 @@ def t_filter_email_editor_buttons_fixed(pw, site):
     check('no script errors', not w.errors, w.errors); w.close()
 
 
+def t_filter_clean_alert_does_not_repeat(pw, site):
+    """The "not scheduled yet" alert raises once, once more a week on, and never comes back from a status change."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    def seed(day_offset, records):
+        w.ev("""([off,recs])=>{ technicians=[{id:'u1',name:'Amy'}];
+          customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1'},
+                     {id:'c2',name:'Vega, Rosa',active:true,technicianId:'u1'}];
+          lsSet('customers',customers);
+          const d=pdAddDays(pdToday(),off);
+          filterGroups=[{id:'g1',name:'North',technicianId:'u1',customerIds:['c1','c2'],date:d}];
+          lsSet('filterGroups',filterGroups);
+          lsSet('scheduledFilterCleans', recs.map((r,i)=>({id:'fc'+i,groupId:'g1',customerId:r.cid,
+            date:d,status:r.status,doneAt:r.status==='done'?new Date().toISOString():null})));
+          lsSet('alertsSeen',{}); lsSet('alertsGone',{}); lsSet('alertsArrived',{}); }""", [day_offset, records])
+        w.wait(300)
+        return w.ev("()=>collectAlerts().filter(a=>a.remind==='filters').map(a=>a.id)")
+    ids = seed(2, [])
+    check('an unscheduled group coming up raises one alert', ids == ['remfc:g1:' + w.ev("()=>pdAddDays(pdToday(),2)")], ids)
+    ids = seed(-2, [])
+    check('two days past it is still just the one', len([i for i in ids if i.startswith('remfc:')]) == 1, ids)
+    check('and no week-later one yet', not any(i.startswith('remfcwk:') for i in ids), ids)
+    ids = seed(-7, [])
+    check('a week past it raises the follow-up', any(i.startswith('remfcwk:') for i in ids), ids)
+    check('and that is the last one', len(ids) == 2, ids)
+    ids = seed(-20, [])
+    check('nothing further is added later on', len(ids) == 2, ids)
+    # the real complaint: a group that was scheduled must never be called unscheduled
+    ids = seed(-5, [{'cid': 'c1', 'status': 'done'}, {'cid': 'c2', 'status': 'done'}])
+    check('a group whose cleans were all done raises no "not scheduled" alert',
+          not any(i.startswith('remfc:') or i.startswith('remfcwk:') for i in ids), ids)
+    # now change a customer's status, which used to resurrect the old alert
+    w.ev("()=>{ customers.push({id:'c3',name:'Brooks, Dale',active:true,technicianId:'u1'});\n"
+         "  filterGroups[0].customerIds.push('c3'); lsSet('customers',customers); lsSet('filterGroups',filterGroups); }"); w.wait(300)
+    after = w.ev("()=>collectAlerts().filter(a=>a.remind==='filters').map(a=>a.id)")
+    check('adding a customer to a finished group does not resurrect it',
+          not any(i.startswith('remfc:') or i.startswith('remfcwk:') for i in after), after)
+    # a group put on the calendar but not finished is still not "unscheduled"
+    ids = seed(-5, [{'cid': 'c1', 'status': 'scheduled'}, {'cid': 'c2', 'status': 'done'}])
+    check('a scheduled but unfinished group is not called unscheduled',
+          not any(i.startswith('remfc:') or i.startswith('remfcwk:') for i in ids), ids)
+    check('but it still gets the day-after not-done alert', any(i.startswith('remfcmiss:') for i in ids), ids)
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_filter_group_row_shows_paused(pw, site):
+    """A group row says how many of its customers are paused."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    w.ev("""()=>{ technicians=[{id:'u1',name:'Amy Chen'}];
+      customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1'},
+                 {id:'c2',name:'Vega, Rosa',active:true,technicianId:'u1'},
+                 {id:'c3',name:'Brooks, Dale',active:true,technicianId:'u1'}];
+      lsSet('customers',customers);
+      filterGroups=[{id:'g1',name:'North',technicianId:'u1',customerIds:['c1','c2','c3']},
+                    {id:'g2',name:'South',technicianId:'u1',customerIds:['c1','c2']}];
+      lsSet('filterGroups',filterGroups);
+      switchView('workcenter'); applyWorkCenterMode('filters'); renderFilterGroups(); }"""); w.wait(700)
+    def subs():
+        return w.ev("""()=>[...document.querySelectorAll('#filterGroupList div')]
+          .map(d=>(d.textContent||'').trim()).filter(t=>/customer.*Amy Chen/.test(t) && t.length<60)""")
+    a = subs()
+    check('with nobody paused the row says nothing about it', all('paused' not in t for t in a), a)
+    w.ev("()=>{ filterGroups[0].pausedIds=['c2']; saveFilterGroups(); renderFilterGroups(); }"); w.wait(500)
+    b = subs()
+    check('one paused is counted on that row', any('3 customers · 1 paused · Amy Chen' in t for t in b), b)
+    check('the other group is left alone', any(t.startswith('2 customers · Amy Chen') for t in b), b)
+    w.ev("()=>{ filterGroups[0].pausedIds=['c2','c3']; saveFilterGroups(); renderFilterGroups(); }"); w.wait(500)
+    c = subs()
+    check('two paused reads as plural', any('3 customers · 2 paused · Amy Chen' in t for t in c), c)
+    check('the total still counts everyone in the group', any(t.startswith('3 customers') for t in c), c)
+    w.ev("()=>{ filterGroups[0].pausedIds=[]; saveFilterGroups(); renderFilterGroups(); }"); w.wait(500)
+    check('unpausing takes it off again', all('paused' not in t for t in subs()), subs())
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_email_history_one_row_open(pw, site):
+    """Only one customer's emails are open at a time, and changing page closes everything."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    w.ev("""()=>{ const now=new Date();
+      const ym=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+      const iso=now.toISOString();
+      customers=[]; emailHistRows=[];
+      for(let i=1;i<=14;i++){
+        customers.push({id:'c'+i,name:'Name'+String(i).padStart(2,'0')+', A',active:true,email:'c'+i+'@e.com'});
+        emailHistRows.push({id:'e'+i, customer_id:'c'+i, to_address:'c'+i+'@e.com', subject:'Service report',
+          kind:'report', sent_at:iso, delivered_at:iso});
+      }
+      lsSet('customers',customers);
+      emailHistMonthValue=ym; emailHistLoadedFor=ym; emailHistError='';
+      emailHistTerm=''; emailHistKindValue=''; emailHistStatusValue=''; emailHistPage=1;
+      openEmailHistKeys.clear();
+      switchView('history'); renderEmailHistory(); }"""); w.wait(700)
+    heads = w.ev("()=>document.querySelectorAll('#emailHistList .cust-row').length")
+    check('a page of customers is listed', heads == 10, heads)
+    w.ev("()=>document.querySelectorAll('#emailHistList .cust-row')[0].click()"); w.wait(400)
+    check('one opens', w.ev("()=>openEmailHistKeys.size") == 1)
+    w.ev("()=>document.querySelectorAll('#emailHistList .cust-row')[1].click()"); w.wait(400)
+    n = w.ev("()=>openEmailHistKeys.size")
+    check('opening a second closes the first', n == 1, n)
+    check('and it is the one just pressed', w.ev("()=>[...openEmailHistKeys][0]") == 'c:c2', w.ev("()=>[...openEmailHistKeys][0]"))
+    check('only one list of emails is on screen',
+          w.ev("()=>document.querySelectorAll('#emailHistList .cust-row').length") == 10)
+    w.ev("()=>document.querySelectorAll('#emailHistList .cust-row')[1].click()"); w.wait(400)
+    check('pressing the open one closes it', w.ev("()=>openEmailHistKeys.size") == 0)
+    # changing page closes whatever was open
+    w.ev("()=>document.querySelectorAll('#emailHistList .cust-row')[2].click()"); w.wait(400)
+    check('something is open before turning the page', w.ev("()=>openEmailHistKeys.size") == 1)
+    w.ev("""()=>{ const b=[...document.querySelectorAll('[data-email-hist-page]')]
+      .find(x=>x.dataset.emailHistPage==='2'); b.click(); }"""); w.wait(500)
+    check('the page changed', w.ev("()=>emailHistPage") == 2)
+    check('and nothing is left open', w.ev("()=>openEmailHistKeys.size") == 0)
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_american_spelling_in_templates(pw, site):
+    """No British spellings in the shipped email templates, and a saved copy with the old one is updated."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    BRIT = ['favour', 'colour', 'behaviour', 'centre', 'organis', 'recognis', 'customis', 'authoris',
+            'analys', 'cancelled', 'labelled', 'licence', 'defence', 'offence', 'practis', 'programme',
+            'whilst', 'amongst', 'judgement', 'acknowledgement', 'enrolment', 'fulfilment', 'instalment']
+    w.ev("()=>{ lsSet('broadcastTemplates', null); }"); w.wait(200)
+    text = w.ev("""()=>loadBroadcastTemplates().map(t=>t.name+' '+t.subject+' '+t.body).join(' ').toLowerCase()""")
+    bad = [b for b in BRIT if b in text]
+    check('the shipped templates read as American English', bad == [], bad)
+    check('the storm one says favor', 'a quick favor for your pool' in text, text[:120])
+    # a saved copy carrying the old spelling, untouched by the business, is brought up to date
+    w.ev("""()=>{ const shipped = DEFAULT_BROADCAST_TEMPLATES.find(t=>t.id==='bt_storm');
+      const old = OLD_BROADCAST_DEFAULTS.filter(t=>t.id==='bt_storm').pop();
+      lsSet('broadcastTemplates', [Object.assign({}, shipped, {subject: old.subject, body: old.body})]); }"""); w.wait(300)
+    up = w.ev("()=>loadBroadcastTemplates()[0].subject")
+    check('a saved copy nobody edited picks up the new spelling', 'favor for your pool' in up and 'favour' not in up, up)
+    # one the business edited is left exactly as it is
+    w.ev("""()=>{ lsSet('broadcastTemplates', [{id:'bt_storm',category:'Weather',name:'Storm warning',
+      subject:'Our own storm note', body:'We wrote this ourselves.'}]); }"""); w.wait(300)
+    mine = w.ev("()=>loadBroadcastTemplates()[0]")
+    check('a template the business wrote is left alone',
+          mine['subject'] == 'Our own storm note' and mine['body'] == 'We wrote this ourselves.', mine)
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+_WCAL_SEED = """(iso)=>{ technicians=[{id:'u1',name:'Amy Chen'}];
+  customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1',address:'1 Main St'}];
+  lsSet('customers',customers);
+  lsSet('scheduledWorkOrders',[]); lsSet('tasks',[]); lsSet('workOrderCounter',41);
+  switchView('workcenter'); applyWorkCenterMode('calendar'); }"""
+
+
+def t_calendar_work_order_window(pw, site):
+    """New work order: bin for a line, the number on the title line, and the buttons pinned to the bottom."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    w.ev(_WCAL_SEED); w.wait(600)
+    w.ev("()=>wcalOpenForm('Work Order', pdToday(), null, null)"); w.wait(900)
+    head = w.ev("""()=>{ const o=[...document.querySelectorAll('.confirm-overlay')].pop();
+      const h=o.querySelector('h3'); const kids=[...h.children];
+      const hb=h.getBoundingClientRect();
+      return {text:kids.map(k=>k.textContent.trim()),
+              sameLine: kids.length===2 && Math.abs(kids[0].getBoundingClientRect().top-kids[1].getBoundingClientRect().top)<=6,
+              numAtRight: kids.length===2 && Math.abs(kids[1].getBoundingClientRect().right-hb.right)<=2}; }""")
+    check('the heading says New work order', head['text'][0] == 'New work order', head)
+    check('the number it will get is beside it', head['text'][1] == '#0042', head)
+    check('on the same line', head['sameLine'], head)
+    check('over at the far right', head['numAtRight'], head)
+    dup = w.ev("""()=>{ const o=[...document.querySelectorAll('.confirm-overlay')].pop();
+      const n=o.querySelectorAll('*'); let hits=0;
+      n.forEach(e=>{ if(e.children.length===0 && /#\\d{3,}/.test(e.textContent||'')
+        && getComputedStyle(e).display!=='none' && e.getBoundingClientRect().width>0) hits++; });
+      const own=document.getElementById('wcQuoteNumber');
+      return {hits, ownHidden: !own || getComputedStyle(own).display==='none'}; }""")
+    check('the number is shown once, not twice', dup['hits'] == 1, dup)
+    check('the form\u2019s own copy is out of the way', dup['ownHidden'], dup)
+    # the bin on a line item
+    w.ev("()=>{ const b=document.getElementById('btnAddLineItem'); if(b) b.click(); }"); w.wait(400)
+    rem = w.ev("""()=>{ const r=document.querySelector('#wcLineItems .fountain-remove');
+      if(!r) return null;
+      return {bin: !!r.querySelector('svg.weir-bin'), text: r.textContent.trim(), label: r.getAttribute('aria-label')}; }""")
+    check('a line item has a remove control', rem is not None, rem)
+    check('it is the shared bin, not an ×', rem and rem['bin'] and rem['text'] == '', rem)
+    check('and it says what it does', rem and 'Remove' in (rem['label'] or ''), rem)
+    # buttons pinned
+    pinned = w.ev("""()=>{ const o=[...document.querySelectorAll('.confirm-overlay')].pop();
+      const panel=o.firstElementChild;
+      const row=[...panel.children].find(c=>c.classList && c.classList.contains('btn-row'));
+      if(!row) return null;
+      const sc=[...panel.children].find(c=>getComputedStyle(c).overflowY==='auto');
+      return {rowIsLast: panel.lastElementChild===row,
+              panelOverflow: getComputedStyle(panel).overflowY,
+              hasScroller: !!sc,
+              rowBottom: Math.round(row.getBoundingClientRect().bottom),
+              panelBottom: Math.round(panel.getBoundingClientRect().bottom)}; }""")
+    check('the button row sits outside the scrolling part', pinned and pinned['rowIsLast'], pinned)
+    check('the window itself no longer scrolls', pinned and pinned['panelOverflow'] == 'hidden', pinned)
+    check('the form between them does', pinned and pinned['hasScroller'], pinned)
+    check('the buttons are at the bottom of the window',
+          pinned and abs(pinned['rowBottom'] - pinned['panelBottom']) <= 22, pinned)
+    w.ev("""()=>{ const o=[...document.querySelectorAll('.confirm-overlay')].pop();
+      const panel=o.firstElementChild;
+      const sc=[...panel.children].find(c=>getComputedStyle(c).overflowY==='auto');
+      sc.scrollTop = sc.scrollHeight; }"""); w.wait(400)
+    moved = w.ev("""()=>{ const o=[...document.querySelectorAll('.confirm-overlay')].pop();
+      const panel=o.firstElementChild;
+      const row=[...panel.children].find(c=>c.classList && c.classList.contains('btn-row'));
+      return Math.round(row.getBoundingClientRect().bottom); }""")
+    check('scrolling the form does not move them', moved == pinned['rowBottom'], (pinned, moved))
+    # closing puts the form back the way it was
+    w.ev("""()=>{ const o=[...document.querySelectorAll('.confirm-overlay')].pop();
+      [...o.querySelectorAll('button')].find(b=>b.textContent.trim()==='Cancel').click(); }"""); w.wait(500)
+    back = w.ev("""()=>{ const card=document.getElementById('wcQuotesSection');
+      const btn=document.getElementById('btnSendWorkOrder');
+      return {inCard: !!(card && btn && card.contains(btn)), overlays: document.querySelectorAll('.confirm-overlay').length}; }""")
+    check('the window closed', back['overlays'] == 0, back)
+    check('and the buttons went back into the form', back['inCard'], back)
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_calendar_day_window_text_scrolls(pw, site):
+    """A job description too long for its column slides across in the day window."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    LONG = 'Replace cartridge filter housing, backwash valve, pressure gauge and all unions'
+    w.ev("""(long)=>{ technicians=[{id:'u1',name:'Amy Chen'}];
+      customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1',address:'1 Main St'}];
+      lsSet('customers',customers);
+      const d=pdToday();
+      lsSet('scheduledWorkOrders',[{id:'w1',date:d,customerId:'c1',technicianId:'u1',title:long,
+        workOrderNumber:7,lineItems:[{description:long,qty:1,price:100}],status:'scheduled'}]);
+      lsSet('tasks',[]);
+      switchView('workcenter'); applyWorkCenterMode('calendar'); openWorkCalendar(d); }""", LONG); w.wait(1200)
+    r = w.ev("""()=>{ const p=[...document.querySelectorAll('.pd-scroll-name')]
+        .filter(e=>(e.textContent||'').indexOf('backwash valve')!==-1);
+      if(!p.length) return {found:false};
+      const host=p[0].classList.contains('marquee-on')?p[0]:p[0].closest('.marquee-on')||p[0];
+      const inner=host.querySelector('.marquee-inner');
+      return {found:true, on:host.classList.contains('marquee-on'),
+              clipped:getComputedStyle(host).textOverflow,
+              wider: inner ? inner.scrollWidth > host.clientWidth : null,
+              shift: host.style.getPropertyValue('--marquee-shift')}; }""")
+    check('the long description is in the day window', r['found'], r)
+    check('it is wider than its column', r.get('wider'), r)
+    check('so it scrolls', r.get('on') and str(r.get('shift', '')).startswith('-'), r)
+    check('it is not cut with dots instead', r.get('clipped') != 'ellipsis', r)
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_line_item_takes_new_product_price(pw, site):
+    """A price typed into Add a product or service lands on the line item it was opened from."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    w.ev("""()=>{ technicians=[{id:'u1',name:'Amy Chen'}];
+      customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1'}];
+      lsSet('customers',customers); lsSet('productsServices',[]);
+      switchView('workcenter'); applyWorkCenterMode('quotes');
+      currentLineItems=[{description:'',qty:1,price:''}]; renderLineItems(); }"""); w.wait(700)
+    w.ev("""()=>{ const d=document.querySelector('#wcLineItems input');
+      d.value='Cartridge element'; d.dispatchEvent(new Event('input',{bubbles:true})); }"""); w.wait(400)
+    check('the add-to-products button is offered', w.ev("()=>!!document.querySelector('.line-add-ps')"))
+    w.ev("()=>document.querySelector('.line-add-ps').click()"); w.wait(700)
+    check('the product window opened', w.ev("()=>!!document.getElementById('psSave')"))
+    w.ev("""()=>{ const p=[...document.querySelectorAll('.confirm-overlay input')]
+        .find(i=>/price/i.test(i.placeholder||'') || /price/i.test((i.closest('.field')||{}).textContent||''));
+      if(p){ p.value='148.50'; p.dispatchEvent(new Event('input',{bubbles:true})); }
+      return !!p; }"""); w.wait(300)
+    w.ev("()=>document.getElementById('psSave').click()"); w.wait(700)
+    got = w.ev("()=>({price: currentLineItems[0].price, shown: (document.querySelectorAll('#wcLineItems input')[2]||{}).value})")
+    check('the price goes onto the line', str(got['price']) == '148.50', got)
+    check('and is showing in the price box', str(got['shown']) == '148.50', got)
+    total = w.ev("()=>document.getElementById('wcTotal').textContent")
+    check('the total picked it up', '148.50' in total, total)
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_calendar_windows_use_bins(pw, site):
+    """Every control that removes something in a calendar job window is the bin, and the close stays an x."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    w.ev("""()=>{ technicians=[{id:'u1',name:'Amy Chen'}];
+      customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1',address:'1 Main St'},
+                 {id:'c2',name:'Vega, Rosa',active:true,technicianId:'u1',address:'2 Oak Ave'}];
+      lsSet('customers',customers); const d=pdToday();
+      lsSet('scheduledWorkOrders',[{id:'w1',date:d,customerId:'c1',technicianId:'u1',title:'Pump swap',
+        workOrderNumber:7,lineItems:[{description:'Pump',qty:1,price:400}],status:'scheduled',
+        extraWork:[{description:'Union',qty:2}]}]);
+      lsSet('tasks',[]);
+      switchView('workcenter'); applyWorkCenterMode('calendar'); openWorkCalendar(d); }"""); w.wait(1200)
+    day = w.ev("""()=>{ const p=[...document.querySelectorAll('.confirm-overlay')].pop() || document;
+      const tag=p.querySelector('.pd-xtag-x');
+      const close=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||'')==='Close'
+        && b.getBoundingClientRect().width>0);
+      const drawn = close ? (close.dataset.xDrawn || '') : '';
+      return {tagBin: !!(tag && tag.querySelector('svg.weir-bin')), tagText: tag ? tag.textContent.trim() : null,
+              closeIsX: !!close && drawn !== 'bin' && !close.querySelector('svg.weir-bin')}; }""")
+    check('an extra item on a job carries the bin', day['tagBin'], day)
+    check('with no × text left on it', day['tagText'] == '', day)
+    check('but the window’s own close stays an ×', day['closeIsX'], day)
+    # the New task window's customer chips
+    w.ev("()=>{ document.querySelectorAll('.confirm-overlay').forEach(o=>o.remove()); wcalOpenForm('Task', pdToday(), null, null); }"); w.wait(900)
+    w.ev("()=>{ taskPicked.clear(); taskPicked.add('c1'); taskPicked.add('c2'); renderTaskChips(); }"); w.wait(400)
+    chips = w.ev("""()=>{ const o=[...document.querySelectorAll('.confirm-overlay')].pop();
+      const btns=[...o.querySelectorAll('span button')].filter(b=>/off this task/.test(b.title||''));
+      return {n:btns.length, bins:btns.filter(b=>b.querySelector('svg.weir-bin')).length,
+              text:btns.map(b=>b.textContent.trim()).join('')}; }""")
+    check('both customer chips on a task have a remove control', chips['n'] == 2, chips)
+    check('and both are bins with no ×', chips['bins'] == 2 and chips['text'] == '', chips)
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_report_sits_below_its_row(pw, site):
+    """The opened report and its buttons are spaced off the row by the same gap the rows use."""
+    p = Page(pw, site, 'app'); p.ev("currentUser={id:'u1',name:'Amy',isAdmin:true}")
+    p.ev("""()=>{ deviceSet('session',{access_token:'t',refresh_token:'r'});
+      const d=todayDateStr(); const iso=n=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
+      customers=[{id:'c1',name:'Lee, Pat',address:'1 Main St',email:'p@e.com',active:true,hasPool:true}];
+      lsSet('customers',customers);
+      lsSet('scheduledWorkOrders',[1,2,3].map(i=>({id:'w'+i,status:'done',date:iso(-(i-1)*6),customerId:'c1',
+        technicianId:'u1',title:'Pump swap '+i,workOrderNumber:i,
+        lineItems:[{description:'Pump',qty:1,price:420}],
+        doneAt:new Date(Date.now()-(i-1)*6*864e5).toISOString(),doneBy:'u1'})));
+      lsSet('tasks',[]); switchView('report'); setReportMode('reports');
+      const sel=document.getElementById('reportCustomerSelect');
+      if(sel){ sel.value='c1'; sel.dispatchEvent(new Event('change')); } }"""); p.wait(700)
+    p.ev("()=>{ const r=document.querySelector('#reportRows [data-report-key]'); if(r) r.click(); }"); p.wait(1100)
+    m = p.ev("""()=>{ const out=document.getElementById('reportOutput'), acts=document.getElementById('reportActions');
+      const rows=[...document.querySelectorAll('#reportRows [data-report-key]')];
+      const r0=rows[0].getBoundingClientRect(), r1=rows[1] ? rows[1].getBoundingClientRect() : null;
+      const o=out.getBoundingClientRect(), a=acts.getBoundingClientRect();
+      return {rowToReport:Math.round(o.top-r0.bottom), reportToButtons:Math.round(a.top-o.bottom),
+              buttonsToNextRow:r1?Math.round(r1.top-a.bottom):null}; }""")
+    check('the report is 8px below the row it opened from', m['rowToReport'] == 8, m)
+    check('its buttons are 8px below the report', m['reportToButtons'] == 8, m)
+    check('matching the gap already under the buttons', m['buttonsToNextRow'] == 8, m)
+    # nothing added when no report is open
+    p.ev("()=>{ const b=document.getElementById('btnBackFromReport'); if(b) b.click(); }"); p.wait(600)
+    closed = p.ev("""()=>{ const out=document.getElementById('reportOutput');
+      return {empty: out.innerHTML.trim()==='', h: Math.round(out.getBoundingClientRect().height)}; }""")
+    check('an empty report box takes up no room', (not closed['empty']) or closed['h'] == 0, closed)
+    check('no script errors', not p.errors, p.errors); p.close()
+
+
+def t_add_to_products_sits_below_line(pw, site):
+    """The Add to Products & Services bubble is under the line, not on top of what was typed."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    w.ev("""()=>{ technicians=[{id:'u1',name:'Amy Chen'}];
+      customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1'}];
+      lsSet('customers',customers);
+      productsServices=[{name:'Chlorine tablets',price:'42.00'}];
+      lsSet('productsServices',productsServices);
+      switchView('workcenter'); applyWorkCenterMode('quotes');
+      currentLineItems=[{description:'',qty:1,price:''}]; renderLineItems(); }"""); w.wait(700)
+    check('nothing shows before a name is typed',
+          w.ev("()=>{ const b=document.querySelector('.line-add-ps'); return !b || getComputedStyle(b).display==='none'; }"))
+    w.ev("""()=>{ const d=document.querySelector('#wcLineItems input');
+      d.value='Pressure gauge'; d.dispatchEvent(new Event('input',{bubbles:true})); }"""); w.wait(500)
+    g = w.ev("""()=>{ const b=document.querySelector('.line-add-ps');
+      const d=document.querySelector('#wcLineItems input');
+      const q=document.querySelectorAll('#wcLineItems input')[1];
+      const bb=b.getBoundingClientRect(), db=d.getBoundingClientRect(), qb=q.getBoundingClientRect();
+      const over=(x,y)=>!(x.right<=y.left||x.left>=y.right||x.bottom<=y.top||x.top>=y.bottom);
+      return {shown:getComputedStyle(b).display!=='none', pos:getComputedStyle(b).position,
+              below: Math.round(bb.top-db.bottom), overName:over(bb,db), overQty:over(bb,qb),
+              leftAligned: Math.abs(bb.left-db.left)<=2,
+              pad: d.style.paddingRight || '',
+              bg: getComputedStyle(b).backgroundColor}; }""")
+    check('the bubble appears', g['shown'], g)
+    check('it is below the description box', g['below'] >= 0 and g['below'] < 20, g)
+    check('it no longer sits on top of the name', not g['overName'], g)
+    check('nor over the quantity', not g['overQty'], g)
+    check('it lines up under the box', g['leftAligned'], g)
+    check('the box is not padded to make room any more', g['pad'] == '', g)
+    check('the bubble keeps its pale teal', g['bg'] not in ('rgba(0, 0, 0, 0)', 'transparent'), g)
+    w.ev("""()=>{ const d=document.querySelector('#wcLineItems input');
+      d.value='Chlorine tablets'; d.dispatchEvent(new Event('input',{bubbles:true})); }"""); w.wait(400)
+    check('it hides again for something already in Products & Services',
+          w.ev("()=>getComputedStyle(document.querySelector('.line-add-ps')).display") == 'none')
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_extra_work_suggestions(pw, site):
+    """Extra work has its own suggestion list with prices, not the browser's datalist."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    w.ev("""()=>{ technicians=[{id:'u1',name:'Amy Chen'}];
+      customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1'}];
+      lsSet('customers',customers);
+      productsServices=[{name:'Filter cartridge replacement',price:'145.00'},
+        {name:'Filter o-ring',price:'12.50'},{name:'Filter clean',price:'95.00'},
+        {name:'Pump basket',price:'34.00'},{name:'Tile brushing',price:''},
+        {name:'Chlorine tabs',price:'20.00',category:'chemicals'}];
+      lsSet('productsServices',productsServices);
+      switchView('workcenter'); applyWorkCenterMode('calendar');
+      pdOpenExtraWork({id:'w1',extraWork:[{description:'Pump basket',qty:1,price:'34.00'}]}, 'Lee, Pat', ()=>{}); }"""); w.wait(800)
+    check('the browser datalist is gone', w.ev("()=>!document.getElementById('pdExtraSuggestions')"))
+    check('and the box is not bound to one', w.ev("()=>!document.querySelector('[data-new]').getAttribute('list')"))
+    w.ev("()=>{ const i=document.querySelector('[data-new]'); i.focus(); i.dispatchEvent(new Event('focus')); }"); w.wait(400)
+    open_all = w.ev("""()=>{ const s=document.querySelector('[data-sug]');
+      return {shown:getComputedStyle(s).display!=='none',
+              names:[...s.children].map(c=>c.dataset.sugItem)}; }""")
+    check('it opens on focus with what is available', open_all['shown'], open_all)
+    check('a chemical is left out', 'Chlorine tabs' not in open_all['names'], open_all)
+    check('something already on the job is left out', 'Pump basket' not in open_all['names'], open_all)
+    w.ev("""()=>{ const i=document.querySelector('[data-new]');
+      i.value='filter'; i.dispatchEvent(new Event('input',{bubbles:true})); }"""); w.wait(400)
+    f = w.ev("""()=>{ const s=document.querySelector('[data-sug]');
+      return {rows:[...s.children].map(c=>({name:c.dataset.sugItem, text:c.textContent}))}; }""")
+    names = [r['name'] for r in f['rows']]
+    check('typing narrows it to the matches', names == ['Filter cartridge replacement', 'Filter clean', 'Filter o-ring'], names)
+    check('each row shows its price', all('$' in r['text'] for r in f['rows']), f['rows'])
+    check('the price is the real one', '$145' in f['rows'][0]['text'], f['rows'][0])
+    # one with no price says so
+    w.ev("""()=>{ const i=document.querySelector('[data-new]');
+      i.value='tile'; i.dispatchEvent(new Event('input',{bubbles:true})); }"""); w.wait(400)
+    check('one with no price set says No price',
+          'No price' in w.ev("()=>document.querySelector('[data-sug]').textContent"))
+    # arrow keys and Enter
+    w.ev("""()=>{ const i=document.querySelector('[data-new]');
+      i.value='filter'; i.dispatchEvent(new Event('input',{bubbles:true})); }"""); w.wait(400)
+    w.pg.keyboard.press('ArrowDown'); w.wait(200)
+    w.pg.keyboard.press('ArrowDown'); w.wait(200)
+    w.pg.keyboard.press('Enter'); w.wait(300)
+    check('arrow keys and Enter pick one',
+          w.ev("()=>document.querySelector('[data-new]').value") == 'Filter clean')
+    check('and the list closes', w.ev("()=>getComputedStyle(document.querySelector('[data-sug]')).display") == 'none')
+    # clicking one, then Add, puts it on the job
+    w.ev("""()=>{ const i=document.querySelector('[data-new]');
+      i.value=''; i.dispatchEvent(new Event('input',{bubbles:true})); i.focus(); }"""); w.wait(400)
+    w.ev("""()=>{ const o=[...document.querySelectorAll('[data-sug] > div')]
+        .find(c=>c.dataset.sugItem==='Filter o-ring');
+      o.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})); }"""); w.wait(300)
+    check('clicking one fills the box', w.ev("()=>document.querySelector('[data-new]').value") == 'Filter o-ring')
+    w.ev("()=>document.querySelector('[data-add]').click()"); w.wait(400)
+    check('Add puts it on the job',
+          'Filter o-ring' in w.ev("()=>[...document.querySelectorAll('.confirm-box [data-list] span')].map(s=>s.textContent).join('|')"))
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
+def t_filter_clean_day_technician(pw, site):
+    """Adding a filter clean from the calendar lets each customer's technician be changed, starting on their own."""
+    w = Page(pw, site, 'web')
+    w.pg.add_style_tag(content='#loginScreen{display:none !important}')
+    w.ev("""()=>{ technicians=[{id:'u1',name:'Amy Chen'},{id:'u2',name:'Rob Diaz'}];
+      customers=[{id:'c1',name:'Lee, Pat',active:true,technicianId:'u1'},
+                 {id:'c2',name:'Vega, Rosa',active:true,technicianId:'u2'},
+                 {id:'c3',name:'Brooks, Dale',active:true,technicianId:''}];
+      lsSet('customers',customers); filterGroups=[]; lsSet('filterGroups',filterGroups);
+      lsSet('scheduledFilterCleans',[]);
+      switchView('workcenter'); applyWorkCenterMode('calendar');
+      fcPickCustomersForDay(pdToday(), ()=>{ saveFilterGroups(); }); }"""); w.wait(900)
+    start = w.ev("""()=>[...document.querySelectorAll('[data-row-tech]')]
+      .map(s=>({id:s.dataset.rowTech, val:s.value, n:s.options.length}))""")
+    check('every row has a technician menu', len(start) == 3, start)
+    check('each starts on that customer’s own',
+          {r['id']: r['val'] for r in start} == {'c1': 'u1', 'c2': 'u2', 'c3': ''}, start)
+    check('the menu lists No technician plus both of them', start[0]['n'] == 3, start)
+    # changing one ticks that customer
+    w.ev("""()=>{ const s=document.querySelector('[data-row-tech="c1"]');
+      s.value='u2'; s.dispatchEvent(new Event('change',{bubbles:true})); }"""); w.wait(400)
+    check('changing a technician ticks that customer',
+          w.ev("()=>document.querySelector('[data-row-tech=\"c1\"]').closest('label').querySelector('input').checked"))
+    # tick a second, left on its own technician
+    w.ev("""()=>{ const rows=[...document.querySelectorAll('[data-row-tech]')];
+      const r=rows.find(x=>x.dataset.rowTech==='c2').closest('label').querySelector('input');
+      if(!r.checked) r.click(); }"""); w.wait(300)
+    w.ev("()=>document.querySelector('.confirm-box [data-go]').click()"); w.wait(700)
+    saved = w.ev("""()=>{ const g=(lsGet('filterGroups')||[]).find(x=>x && x.solo);
+      return g ? {ids:(g.customerIds||[]).slice().sort(), tech:g.custTech||{}} : null; }""")
+    check('both went onto the day', saved and saved['ids'] == ['c1', 'c2'], saved)
+    check('the one moved to another technician is recorded',
+          saved and saved['tech'].get('c1') == 'u2', saved)
+    check('the one left alone records nothing, so it follows the customer',
+          saved and 'c2' not in saved['tech'], saved)
+    check('and the app agrees on who does it',
+          w.ev("""()=>{ const g=(lsGet('filterGroups')||[]).find(x=>x && x.solo);
+            return [fgCustTech(g,'c1'), fgCustTech(g,'c2')]; }""") == ['u2', 'u2'])
+    check('no script errors', not w.errors, w.errors); w.close()
+
+
 def t_filter_group_schedule_goes_to_calendar(pw, site):
     """Pressing Schedule and picking a day puts the group on the calendar, not in the not-in-a-group list."""
     w = Page(pw, site, 'web')
