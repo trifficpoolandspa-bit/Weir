@@ -1420,6 +1420,338 @@ function psAdd(item){
   productsServices = list;
 }
 
+// ---------- Inventory (Dec 8) ----------
+// What is on hand of the products and chemicals on the Products and Services
+// list. Saved company-wide under 'inventory' (like the list it draws from) so
+// every office computer shows the same counts. A line holds which product it
+// is (productKey), a brand typed for it, the count, and the level to reorder at.
+// The name, unit and type come from the product itself, so renaming a product
+// there renames it here; a copy of them is kept only in case it is removed.
+// Changes are written onto the saved list, one field at a time, as psSet does.
+function invSet(row, changes){
+  Object.assign(row, changes);
+  const saved = lsGet('inventory');
+  const list = Array.isArray(saved) ? saved : inventory.slice();
+  const at = list.findIndex(x => x && x.key === row.key);
+  if(at === -1) list.push(JSON.parse(JSON.stringify(row)));
+  else Object.keys(changes).forEach(k => { list[at][k] = changes[k]; });
+  lsSet('inventory', list);
+  inventory = list;
+}
+
+function invRemove(key){
+  const saved = lsGet('inventory');
+  const list = (Array.isArray(saved) ? saved : inventory).filter(x => x && x.key !== key);
+  lsSet('inventory', list);
+  inventory = list;
+}
+
+function invAddProducts(products){
+  const saved = lsGet('inventory');
+  const list = Array.isArray(saved) ? saved : inventory.slice();
+  products.forEach(p=>{
+    if(!p || !p.key || list.some(x => x && x.productKey === p.key)) return;
+    list.push({
+      key: 'inv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
+      productKey: p.key, name: p.name || '', unit: p.unit || '', category: p.category || '',
+      brand: '', on: '', reorder: ''
+    });
+  });
+  lsSet('inventory', list);
+  inventory = list;
+}
+
+function invInfo(row){
+  const p = productsServices.find(x => x && x.key === row.productKey) || null;
+  const cat = p ? (p.category || '') : (row.category || '');
+  return {
+    name: String((p ? p.name : row.name) || ''),
+    unit: String((p ? p.unit : row.unit) || ''),
+    type: cat === 'chemicals' ? 'chemicals' : 'products',
+    gone: !p
+  };
+}
+
+function invNum(v){
+  if(v === '' || v === null || v === undefined) return null;
+  const n = Number(v);
+  return isFinite(n) ? n : null;
+}
+
+// out: nothing left; low: at or under the reorder level; none: not counted yet
+function invStatus(row){
+  const on = invNum(row.on), re = invNum(row.reorder);
+  if(on === null) return 'none';
+  if(on <= 0) return 'out';
+  if(re !== null && on <= re) return 'low';
+  return 'ok';
+}
+
+function invStatusDraw(tag, status){
+  tag.className = 'status-tag ' + (status === 'ok' ? 'ideal' : status === 'low' ? 'low' : status === 'out' ? 'high' : '');
+  tag.style.color = status === 'none' ? 'var(--muted)' : '';
+  tag.textContent = ({ok: 'In stock', low: 'Low', out: 'Out of stock', none: 'Not counted'})[status];
+}
+
+function invBrands(){
+  const seen = {}, out = [];
+  inventory.forEach(r=>{
+    const b = String((r && r.brand) || '').trim();
+    if(b && !seen[b.toLowerCase()]){ seen[b.toLowerCase()] = true; out.push(b); }
+  });
+  return out.sort((a, b) => a.localeCompare(b, undefined, {sensitivity: 'base'}));
+}
+
+function invDrawBrandFilter(){
+  const sel = document.getElementById('invBrandFilter');
+  if(!sel) return;
+  const names = invBrands();
+  if(invBrandValue && !names.some(n => n.toLowerCase() === invBrandValue.toLowerCase())) invBrandValue = '';
+  sel.innerHTML = '';
+  const all = document.createElement('option');
+  all.value = ''; all.textContent = 'All brands';
+  sel.appendChild(all);
+  names.forEach(n=>{ const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+  sel.value = invBrandValue;
+}
+
+function renderInventoryList(){
+  const container = document.getElementById('inventoryList');
+  if(!container) return;
+  container.innerHTML = '';
+  invDrawBrandFilter();
+  if(inventory.length === 0){
+    container.innerHTML = emptyState('Nothing in inventory yet — press Add to inventory to choose from your products and chemicals.');
+    return;
+  }
+
+  const term = invSearchTerm.trim().toLowerCase();
+  const visible = inventory
+    .filter(r => r && r.key)
+    .map(r => ({row: r, info: invInfo(r)}))
+    .filter(x => invType === 'all' || x.info.type === invType)
+    .filter(x => !invBrandValue || String(x.row.brand || '').trim().toLowerCase() === invBrandValue.toLowerCase())
+    .filter(x => invStockValue === 'all' || invStatus(x.row) === invStockValue)
+    .filter(x => !term || (x.info.name + ' ' + (x.row.brand || '')).toLowerCase().includes(term))
+    .sort((a, b) => a.info.name.localeCompare(b.info.name, undefined, {sensitivity: 'base', numeric: true}));
+
+  if(visible.length === 0){
+    container.innerHTML = emptyState(term ? 'Nothing matches "' + esc(invSearchTerm.trim()) + '".' : 'Nothing matches those filters.');
+    return;
+  }
+
+  // 15 per page, as on Products and Services
+  const PER_PAGE = 15;
+  invTotalPagesNow = Math.max(1, Math.ceil(visible.length / PER_PAGE));
+  if(invPage > invTotalPagesNow) invPage = invTotalPagesNow;
+  if(invPage < 1) invPage = 1;
+  const start = (invPage - 1) * PER_PAGE;
+
+  visible.slice(start, start + PER_PAGE).forEach(({row, info})=>{
+    const line = document.createElement('div');
+    line.className = 'fountain-row';
+    line.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:nowrap;';
+
+    // The name comes from Products and Services, so it is not typed here
+    const name = document.createElement('div');
+    name.className = 'pd-scroll-name';
+    name.textContent = info.name;
+    name.title = info.gone ? 'This was removed from Products and Services' : info.name;
+    name.style.cssText = 'flex:2 1 0;min-width:0;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:9px;'
+      + 'background:var(--surface-alt);color:var(--ink);font-size:15px;line-height:1.3;overflow:hidden;white-space:nowrap;';
+
+    const brand = document.createElement('input');
+    brand.value = row.brand || '';
+    brand.placeholder = 'Brand';
+    brand.style.cssText = 'flex:0 0 120px;width:120px;min-width:0;';
+    brand.addEventListener('input', ()=>{ invSet(row, {brand: brand.value}); });
+    brand.addEventListener('change', invDrawBrandFilter);
+
+    const status = document.createElement('span');
+    status.style.cssText = 'flex:1 1 0;min-width:0;margin-left:0;';
+    const redrawStatus = ()=> invStatusDraw(status, invStatus(row));
+
+    const countBox = (field, placeholder, width)=>{
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.min = '0';
+      inp.step = 'any';
+      inp.value = row[field] === undefined || row[field] === null ? '' : row[field];
+      inp.placeholder = placeholder;
+      inp.style.cssText = 'flex:0 0 ' + width + 'px;width:' + width + 'px;min-width:0;';
+      inp.addEventListener('input', ()=>{
+        const n = invNum(inp.value);
+        invSet(row, {[field]: n === null ? '' : n});
+        redrawStatus();
+      });
+      return inp;
+    };
+    const onHand = countBox('on', '0', 90);
+    const reorder = countBox('reorder', 'None', 108);
+
+    const unit = document.createElement('span');
+    unit.textContent = info.unit;
+    unit.style.cssText = 'flex:0 0 46px;font-size:12.5px;color:var(--muted);overflow:hidden;white-space:nowrap;';
+
+    const type = document.createElement('span');
+    type.className = 'pill';
+    type.textContent = info.type === 'chemicals' ? 'Chemical' : 'Product';
+    type.style.cssText = 'flex:0 0 84px;box-sizing:border-box;text-align:center;margin-right:0;padding:4px 7px;font-size:11.5px;';
+
+    const bin = binButton('Take off inventory');
+    bin.dataset.xDrawn = 'bin';
+    bin.addEventListener('click', async ()=>{
+      const confirmed = await confirmDialog('Remove "' + esc(info.name || 'this item') + '" from inventory? It stays on Products and Services.');
+      if(!confirmed) return;
+      invRemove(row.key);
+      renderInventoryList();
+    });
+
+    redrawStatus();
+    [name, brand, onHand, unit, reorder, type, status, bin].forEach(el => line.appendChild(el));
+    container.appendChild(line);
+  });
+  setTimeout(()=> container.querySelectorAll('.pd-scroll-name').forEach(webMarqueeIfCut), 0);
+
+  if(invTotalPagesNow > 1){
+    const pager = document.createElement('div');
+    pager.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);';
+    const turn = (label, disabled, go)=>{
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.style.cssText = 'min-width:30px;height:30px;padding:0 8px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;cursor:pointer;font-size:14px;';
+      b.disabled = disabled;
+      if(disabled) b.style.opacity = '0.35';
+      b.addEventListener('click', go);
+      return b;
+    };
+    pager.appendChild(turn('‹', invPage === 1, ()=>{ if(invPage > 1){ invPage--; renderInventoryList(); } }));
+    for(let p = 1; p <= invTotalPagesNow; p++){
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = p;
+      const cur = p === invPage;
+      b.style.cssText = 'min-width:30px;height:30px;padding:0 8px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;'
+        + "font-family:'JetBrains Mono',monospace;"
+        + (cur ? 'background:var(--teal-deep);color:#fff;border:1px solid var(--teal-deep);'
+               : 'background:#fff;color:var(--ink);border:1px solid var(--line);');
+      b.addEventListener('click', ()=>{ invPage = p; renderInventoryList(); });
+      pager.appendChild(b);
+    }
+    pager.appendChild(turn('›', invPage === invTotalPagesNow, ()=>{ if(invPage < invTotalPagesNow){ invPage++; renderInventoryList(); } }));
+    const info = document.createElement('div');
+    info.style.cssText = 'width:100%;text-align:center;font-size:11.5px;color:var(--muted);margin-top:8px;';
+    info.textContent = 'Showing ' + (start + 1) + '–' + Math.min(start + PER_PAGE, visible.length) + ' of ' + visible.length;
+    pager.appendChild(info);
+    container.appendChild(pager);
+  }
+}
+
+// Products and Services / Inventory: which one the page is showing
+function setProductsPane(pane){
+  const inv = pane === 'inventory';
+  const ps = document.getElementById('psCard'), card = document.getElementById('invCard');
+  if(ps) ps.style.display = inv ? 'none' : '';
+  if(card) card.style.display = inv ? '' : 'none';
+  document.querySelectorAll('#piTypeControl .history-type-btn').forEach(b => b.classList.toggle('active', b.dataset.pi === (inv ? 'inventory' : 'products')));
+  if(inv) renderInventoryList(); else renderProductsServicesList();
+}
+
+// Inventory counts changed on another computer or tab: shown now, unless a box
+// in the list is being typed in, when it is drawn once that box is left
+function invRefreshFromSync(){
+  inventory = lsGet('inventory') || [];
+  const card = document.getElementById('invCard');
+  if(!card || card.style.display === 'none') return;
+  const box = document.getElementById('inventoryList');
+  const active = document.activeElement;
+  if(box && active && box.contains(active)){
+    active.addEventListener('blur', ()=> setTimeout(renderInventoryList, 0), {once: true});
+  } else {
+    renderInventoryList();
+  }
+}
+
+// The window that adds products and chemicals to inventory: tick any number
+// (Shift-click ticks a run), then Add. Services are left out: they can't be counted.
+function openInventoryAddWindow(){
+  const taken = {};
+  inventory.forEach(r => { if(r && r.productKey) taken[r.productKey] = true; });
+  const choices = productsServices
+    .filter(p => p && p.key && p.name && (p.category || '') !== 'services' && !taken[p.key])
+    .slice()
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, {sensitivity: 'base', numeric: true}));
+
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div class="confirm-box" style="max-width:520px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;">'
+    + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 4px;"><h3 style="font-size:15px;margin:0;">Add to inventory</h3>'
+    + '<button type="button" id="invAddClose" aria-label="Close" title="Close" style="flex:0 0 auto;width:28px;height:28px;padding:0;border-radius:50%;border:1.5px solid var(--line);background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;">'
+    + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--teal-deep)" stroke-width="2.6" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>'
+    + '<p style="font-size:11.5px;color:var(--muted);margin:0 0 10px;">Tick the products and chemicals you keep in stock. Services can’t be counted, so they aren’t listed.</p>'
+    + '<input id="invAddQ" placeholder="Search products and chemicals" autocomplete="off" style="margin:0 0 10px;">'
+    + '<div id="invAddList" style="flex:1;overflow-y:auto;min-height:0;"></div>'
+    + '<div class="btn-row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">'
+    + '<button type="button" class="btn btn-ghost" id="invAddCancel">Cancel</button>'
+    + '<button type="button" class="btn btn-primary" id="invAddGo" disabled style="opacity:.5;">Add ticked</button></div></div>';
+  document.body.appendChild(overlay);
+  const list = overlay.querySelector('#invAddList'), q = overlay.querySelector('#invAddQ'), go = overlay.querySelector('#invAddGo');
+  const shut = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+  overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  overlay.querySelector('#invAddClose').addEventListener('click', shut);
+  overlay.querySelector('#invAddCancel').addEventListener('click', shut);
+
+  const ticked = ()=> Array.from(list.querySelectorAll('input[type=checkbox]:checked'));
+  const update = ()=>{
+    const n = ticked().length;
+    go.disabled = n === 0;
+    go.style.opacity = n === 0 ? '.5' : '';
+    go.textContent = n > 1 ? 'Add ticked (' + n + ')' : 'Add ticked';
+  };
+
+  if(choices.length === 0){
+    list.innerHTML = emptyState(productsServices.some(p => p && (p.category || '') !== 'services')
+      ? 'Every product and chemical is already in inventory.'
+      : 'Nothing to add yet — add products or chemicals on Products and Services first.');
+  } else {
+    choices.forEach(p=>{
+      const lab = document.createElement('label');
+      lab.dataset.name = String(p.name).toLowerCase();
+      lab.style.cssText = 'display:flex;align-items:center;gap:10px;padding:9px 8px;border-bottom:1px solid var(--line);cursor:pointer;text-transform:none;letter-spacing:0;font-family:inherit;color:var(--ink);font-size:13.5px;font-weight:500;margin:0;';
+      lab.addEventListener('mouseenter', ()=>{ lab.style.background = 'var(--teal-pale)'; });
+      lab.addEventListener('mouseleave', ()=>{ lab.style.background = ''; });
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.dataset.key = p.key;
+      cb.style.cssText = 'width:auto;margin:0;flex:0 0 auto;';
+      cb.addEventListener('change', update);
+      const words = document.createElement('span');
+      words.textContent = p.name;
+      words.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      const kind = document.createElement('span');
+      kind.className = 'pill';
+      kind.textContent = (p.category || '') === 'chemicals' ? 'Chemical' : 'Product';
+      kind.style.cssText = 'margin-right:0;flex:0 0 auto;';
+      lab.appendChild(cb); lab.appendChild(words); lab.appendChild(kind);
+      list.appendChild(lab);
+    });
+  }
+  q.addEventListener('input', ()=>{
+    const t = q.value.trim().toLowerCase();
+    list.querySelectorAll('label[data-name]').forEach(l => { l.style.display = !t || l.dataset.name.includes(t) ? 'flex' : 'none'; });
+  });
+  go.addEventListener('click', ()=>{
+    const keys = ticked().map(b => b.dataset.key);
+    if(!keys.length) return;
+    invAddProducts(productsServices.filter(p => p && keys.indexOf(p.key) !== -1));
+    shut();
+    renderInventoryList();
+    showToast(keys.length === 1 ? 'Added to inventory' : keys.length + ' items added to inventory');
+  });
+  try{ q.focus(); }catch(e){}
+}
+
 // A description's whole text in a card under its box (Nov 1), in the style of
 // the calendar's group names card
 function psDescTip(anchor, item){

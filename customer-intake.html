@@ -174,6 +174,7 @@ nav{
 body.sidebar-subtabs nav .tab.active[data-view="workcenter"] + .nav-subs,
 body.sidebar-subtabs nav .tab.active[data-view="technicians"] + .nav-subs,
 body.sidebar-subtabs nav .tab.active[data-view="chemconfig"] + .nav-subs,
+body.sidebar-subtabs nav .tab.active[data-view="productsservices"] + .nav-subs,
 body.sidebar-subtabs nav .tab.active[data-view="history"] + .nav-subs{display:block;}
 /* No focus square on the sidebar's tabs: the gold bar shows which is chosen (Oct 18) */
 nav .tab:focus,nav .tab:focus-visible,nav .nav-sub:focus,nav .nav-sub:focus-visible{outline:none;}
@@ -196,6 +197,7 @@ body.sidebar-subtabs #view-workcenter > .card:has(> #workCenterTypeControl){disp
 body.sidebar-subtabs .card:has(> #techMainTabs){display:none;}
 body.sidebar-subtabs #chemConfigTypeControl{display:none !important;}
 body.sidebar-subtabs .card:has(> #historyTypeControl){display:none;}
+body.sidebar-subtabs .card:has(> #piTypeControl){display:none;}
 
 /* The scrollbar's room is always kept, so a page never shifts sideways when it
    comes or goes (Oct 15) */
@@ -706,7 +708,12 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
         <button type="button" class="nav-sub" data-type="spa"><span>Spa</span></button>
         <button type="button" class="nav-sub" data-type="fountain"><span>Fountains, ponds, etc.</span></button>
       </div>
-      <button class="tab" data-view="productsservices">Products and Services</button>
+      <button class="tab" data-view="productsservices">Products/Inventory</button>
+      <!-- Products/Inventory's two sections in the sidebar (Dec 8); they press the page's own tabs -->
+      <div class="nav-subs" id="piNavSubs">
+        <button type="button" class="nav-sub active" data-pi="products"><span>Products and Services</span></button>
+        <button type="button" class="nav-sub" data-pi="inventory"><span>Inventory</span></button>
+      </div>
       <button class="tab" data-view="workcenter">WorkCenter</button>
       <div class="nav-subs" id="wcNavSubs">
         <button type="button" class="nav-sub active" data-type="calendar"><span>Calendar</span></button>
@@ -2421,7 +2428,15 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
   </div>
 
   <div class="view" id="view-productsservices">
-    <div class="card">
+    <!-- Products and Services / Inventory (Dec 8). With the sections in the
+         sidebar this strip is hidden and the sidebar presses it -->
+    <div class="card" style="padding:12px;">
+      <div class="seg-control" id="piTypeControl" style="margin-bottom:0;">
+        <button class="history-type-btn active" data-pi="products" type="button">Products and Services</button>
+        <button class="history-type-btn" data-pi="inventory" type="button">Inventory</button>
+      </div>
+    </div>
+    <div class="card" id="psCard">
       <!-- No header or subtext here (Oct 2): the list starts straight away -->
       <div class="seg-control" id="psCategoryControl" style="margin-bottom:14px;">
         <button class="history-type-btn active" data-pscat="all" type="button">All</button>
@@ -2452,6 +2467,39 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
         <span style="flex:0 0 33px;"></span>
       </div>
       <div id="productsServicesList"></div>
+    </div>
+
+    <!-- Inventory (Dec 8): what is on hand of the products and chemicals above -->
+    <div class="card" id="invCard" style="display:none;">
+      <div class="seg-control" id="invTypeControl" style="margin-bottom:14px;">
+        <button class="history-type-btn active" data-invtype="all" type="button">All</button>
+        <button class="history-type-btn" data-invtype="chemicals" type="button">Chemicals</button>
+        <button class="history-type-btn" data-invtype="products" type="button">Products</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <div style="position:relative;flex:1;min-width:0;">
+          <input id="invSearch" placeholder="Search inventory" autocomplete="off" style="padding-right:38px;">
+          <button type="button" id="invSearchClear" style="display:none;position:absolute;right:8px;bottom:4px;height:30px;width:30px;padding:0;border:1px solid #EFC9BC;border-radius:8px;background:#fff;color:var(--rust);font-size:18px;line-height:1;cursor:pointer;align-items:center;justify-content:center;">×</button>
+        </div>
+        <select id="invBrandFilter" style="flex:0 0 170px;width:170px;"></select>
+        <select id="invStockFilter" style="flex:0 0 150px;width:150px;">
+          <option value="all">All stock levels</option>
+          <option value="low">Low stock</option>
+          <option value="out">Out of stock</option>
+        </select>
+        <button class="btn btn-primary" id="btnAddInventory" style="width:auto;flex:0 0 auto;white-space:nowrap;">+ Add to inventory</button>
+      </div>
+      <div id="invColumnLabels" style="display:flex;align-items:center;gap:8px;padding:0 0 6px;border-bottom:1px solid var(--line);margin-bottom:6px;">
+        <span style="flex:2 1 0;min-width:0;"><span class="hd-tag">Name</span></span>
+        <span style="flex:0 0 120px;"><span class="hd-tag">Brand</span></span>
+        <span style="flex:0 0 90px;"><span class="hd-tag">On hand</span></span>
+        <span style="flex:0 0 46px;"></span>
+        <span style="flex:0 0 108px;white-space:nowrap;"><span class="hd-tag">Reorder at</span></span>
+        <span style="flex:0 0 84px;"><span class="hd-tag">Type</span></span>
+        <span style="flex:1 1 0;min-width:0;"><span class="hd-tag">Status</span></span>
+        <span style="flex:0 0 33px;"></span>
+      </div>
+      <div id="inventoryList"></div>
     </div>
   </div>
 

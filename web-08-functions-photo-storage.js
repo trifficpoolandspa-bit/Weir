@@ -1663,6 +1663,11 @@ function freshTabOnArrival(view){
     psCategory = 'all'; psSearchTerm = ''; psPage = 1;
     setVal('psSearch', ''); hide('psSearchClear');
     document.querySelectorAll('#psCategoryControl .history-type-btn').forEach(b => b.classList.toggle('active', b.dataset.pscat === 'all'));
+    // Inventory forgets its filters too, and the page opens on Products and Services (Dec 8)
+    invType = 'all'; invSearchTerm = ''; invBrandValue = ''; invStockValue = 'all'; invPage = 1;
+    setVal('invSearch', ''); setVal('invStockFilter', 'all'); hide('invSearchClear');
+    document.querySelectorAll('#invTypeControl .history-type-btn').forEach(b => b.classList.toggle('active', b.dataset.invtype === 'all'));
+    try{ setProductsPane('products'); }catch(e){ weirProblem('freshTabOnArrival', e); }
   }
   if(view === 'alerts'){ alertsView = 'new'; alertsKind = 'all'; alertsPages = {}; }
   if(view === 'workcenter'){

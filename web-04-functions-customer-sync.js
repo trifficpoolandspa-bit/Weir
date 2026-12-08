@@ -1121,6 +1121,10 @@ function syncApplyRecord(kind, id, data, deleted){
         if(editingId && !document.querySelector('.confirm-overlay') && typeof renderEquipmentTypeList === 'function') renderEquipmentTypeList();
       }catch(e){ weirProblem('syncApplyRecord', e); }
     }
+    // Inventory counts from another computer (Dec 8)
+    if(id === 'inventory'){
+      try{ invRefreshFromSync(); }catch(e){ weirProblem('syncApplyRecord', e); }
+    }
     // The same for the other settings the page keeps a working copy of. A
     // dosage added on another device was saved here but never reached the
     // copy the page edits, so the next save on this computer deleted it.

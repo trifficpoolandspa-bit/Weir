@@ -151,7 +151,8 @@ const SYNCED_RECORD_KEYS = ['technicians', 'settings', 'tasks', 'rescheduledVisi
   'scheduledFilterCleans', 'scheduledPoolDrains', 'scheduledWorkOrders', 'chemConfig', 'customChemConfig',
   'customBodyOrder', 'routeOrders', 'reportEmailStyle', 'companyName', 'ownerName',
   'licenseNumber', 'serviceArea', 'accountEmail', 'accountPhone', 'businessAddress',
-  'businessCity', 'businessState', 'businessZip', 'businessWebsite', 'quoteCounter', 'workOrderCounter'];
+  'businessCity', 'businessState', 'businessZip', 'businessWebsite', 'quoteCounter', 'workOrderCounter',
+  'inventory'];
 
 
 
@@ -632,6 +633,14 @@ document.getElementById('settingShowPoolSize').addEventListener('change', (e)=>{
 });
 
 let productsServices = lsGet('productsServices') || [];
+let inventory = lsGet('inventory') || [];   // Dec 8: what is on hand, kept on the server like the list above
+// Inventory's filters and page (Dec 8); declared this early so nothing that runs sooner can reach them first
+let invType = 'all';
+let invSearchTerm = '';
+let invBrandValue = '';
+let invStockValue = 'all';
+let invPage = 1;
+let invTotalPagesNow = 1;
 
 // Standard chemicals, added once so the Chemicals tab isn't empty on day one
 const DEFAULT_CHEMICAL_PRODUCTS = [
@@ -695,6 +704,7 @@ const DEFAULT_REPAIR_PRODUCTS = [
 
 // Changed in another tab of the website: this tab picks it up (Oct 10)
 window.addEventListener('storage', e=>{
+  if(e.key === STORAGE_PREFIX + 'inventory'){ try{ invRefreshFromSync(); }catch(err){} return; }
   if(e.key !== STORAGE_PREFIX + 'productsServices') return;
   try{ refreshSyncedWorkingCopy('productsServices'); }catch(err){}
 });
@@ -708,15 +718,19 @@ let psTotalPagesNow = 1;
 document.addEventListener('keydown', e=>{
   if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   const page = document.getElementById('view-productsservices');
-  if(!page || !page.classList.contains('active') || psTotalPagesNow < 2) return;
+  // Inventory (Dec 8) turns its own pages when it is the one showing
+  const invCardEl = document.getElementById('invCard');
+  const onInv = !!invCardEl && invCardEl.style.display !== 'none';
+  const total = onInv ? invTotalPagesNow : psTotalPagesNow;
+  if(!page || !page.classList.contains('active') || total < 2) return;
   const el = document.activeElement;
   if(el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
   if(document.querySelector('.confirm-overlay')) return;
-  const next = psPage + (e.key === 'ArrowRight' ? 1 : -1);
-  if(next < 1 || next > psTotalPagesNow) return;
+  const next = (onInv ? invPage : psPage) + (e.key === 'ArrowRight' ? 1 : -1);
+  if(next < 1 || next > total) return;
   e.preventDefault();
-  psPage = next;
-  renderProductsServicesList();
+  if(onInv){ invPage = next; renderInventoryList(); }
+  else { psPage = next; renderProductsServicesList(); }
 });
 
 document.getElementById('psSearch').addEventListener('input', (e)=>{
@@ -760,6 +774,54 @@ document.querySelectorAll('#psCategoryControl .history-type-btn').forEach(btn=>{
 document.getElementById('btnAddProductService').addEventListener('click', ()=>{
   openProductServiceModal();
 });
+
+// ---------- Inventory (Dec 8) ----------
+document.querySelectorAll('#piTypeControl .history-type-btn').forEach(b =>
+  b.addEventListener('click', ()=> setProductsPane(b.dataset.pi)));
+
+// The sidebar's Products/Inventory sections press the page's own (hidden) strip
+(function piNavSubs(){
+  const subs = document.querySelectorAll('#piNavSubs .nav-sub');
+  const pageBtn = key => document.querySelector('#piTypeControl .history-type-btn[data-pi="' + key + '"]');
+  const mirror = ()=> subs.forEach(b=>{ const p = pageBtn(b.dataset.pi); b.classList.toggle('active', !!p && p.classList.contains('active')); });
+  subs.forEach(b => b.addEventListener('click', ()=>{
+    const page = document.getElementById('view-productsservices');
+    const tab = document.querySelector('nav .tab[data-view="productsservices"]');
+    if(!page || !page.classList.contains('active') || !(tab && tab.classList.contains('active'))) switchView('productsservices');
+    const p = pageBtn(b.dataset.pi);
+    if(p) p.click();
+    mirror();
+  }));
+  document.querySelectorAll('#piTypeControl .history-type-btn').forEach(p =>
+    new MutationObserver(mirror).observe(p, {attributes: true, attributeFilter: ['class']}));
+  mirror();
+})();
+
+document.querySelectorAll('#invTypeControl .history-type-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    invType = btn.dataset.invtype;
+    invPage = 1;
+    document.querySelectorAll('#invTypeControl .history-type-btn')
+      .forEach(b => b.classList.toggle('active', b.dataset.invtype === invType));
+    renderInventoryList();
+  });
+});
+document.getElementById('invBrandFilter').addEventListener('change', e=>{ invBrandValue = e.target.value; invPage = 1; renderInventoryList(); });
+document.getElementById('invStockFilter').addEventListener('change', e=>{ invStockValue = e.target.value; invPage = 1; renderInventoryList(); });
+document.getElementById('invSearch').addEventListener('input', e=>{
+  invSearchTerm = e.target.value;
+  invPage = 1;
+  document.getElementById('invSearchClear').style.display = e.target.value ? 'flex' : 'none';
+  renderInventoryList();
+});
+document.getElementById('invSearchClear').addEventListener('click', ()=>{
+  document.getElementById('invSearch').value = '';
+  invSearchTerm = '';
+  invPage = 1;
+  document.getElementById('invSearchClear').style.display = 'none';
+  renderInventoryList();
+});
+document.getElementById('btnAddInventory').addEventListener('click', ()=>{ openInventoryAddWindow(); });
 
 // Products and Services: pressing into a box selects everything in it, so
 // typing replaces it (Oct 2) — names, prices and units, on the page and in
@@ -2639,6 +2701,8 @@ const SYNC_SETUP_KEYS = ['chemConfig', 'customChemConfig', 'customBodyOrder', 'r
                          // Kept only in the browser they were typed into until
                          // now, so prices set on one device never reached another
                          'productsServices',
+                         // What is on hand of the products and chemicals (Dec 8)
+                         'inventory',
                          // What goes at the top and bottom of a quote email
                          'quoteEmailStyle',
                          // The last quote / work order numbers used, so numbering carries on from any computer
@@ -7034,7 +7098,7 @@ document.getElementById('btnChangePassword').addEventListener('click', changeOwn
                'wcCurrentSearch', 'wcSubmittedSearch', 'drainSearch', 'photoTaskCustSearch',
                // and Products and Services (Oct 11). Every search box added from
                // now on goes in this list too; the jump-to-date box doesn't.
-               'psSearch', 'emailHistorySearch'];
+               'psSearch', 'invSearch', 'emailHistorySearch'];
   // ...and any search box inside a window (the customer pickers and lists)
   // Inside a window: any full-screen fixed layer, wherever it sits on the page
   const inWindow = el=>{
