@@ -2667,12 +2667,14 @@ function awcBuild(pane){
       <div class="field">
         <!-- Expires in ... days on the Date line, between Date and the number
              (Oct 19): beside the date box it ran off the phone. On a very narrow
-             phone the number drops to a second line rather than off the edge. -->
+             phone the number drops to a second line rather than off the edge.
+             The number is pushed to the right edge by the page's own .awc-num
+             rule, as on the work order form (Dec 9): no margin of its own here. -->
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap;">
           <label class="inline-check" style="font-size:12.5px;gap:4px;">Expires in
             <input type="number" id="awcQuoteExpires" min="1" max="365" step="1" value="30" inputmode="numeric" style="width:42px;text-align:center;padding:5px 2px;font-size:14px;">
             days</label>
-          <span class="awc-num" id="awcQuoteNumber" style="margin-left:4px;"></span>
+          <span class="awc-num" id="awcQuoteNumber"></span>
         </div>
         <!-- No date on a quote (Oct 27): it's dated the day it's sent -->
         <input type="date" id="awcQuoteDate" style="display:none;">

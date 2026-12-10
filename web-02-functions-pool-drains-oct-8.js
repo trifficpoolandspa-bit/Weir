@@ -168,9 +168,26 @@ function pdSoonestBody(c){
     .sort((a, b) => a.due.localeCompare(b.due))[0].k;
 }
 
+// The day the water went back in (Dec 9): a finished Clean & refill that follows
+// the latest drain is the date the pool counts as drained; with only a drain,
+// the drain's own day
+function pdRefillDoneDate(c, drainDate){
+  let best = '';
+  (typeof tasks !== 'undefined' ? tasks : []).forEach(t=>{
+    if(!t || !t.refillOf || !t.done || (t.customerIds || []).map(String).indexOf(String(c.id)) === -1) return;
+    let d = t.date || '';
+    if(t.doneAt && !isNaN(new Date(t.doneAt))){ try{ d = owLocalISO(new Date(t.doneAt)); }catch(e){} }
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < drainDate || d > pdAddMonths(drainDate, 1)) return;
+    if(d > best) best = d;
+  });
+  return best;
+}
+
 function pdLast(c, body){
   if(body === undefined) body = pdSoonestBody(c);
-  const l = pdDrains(c, body); return l.length ? l[0].date : '';
+  const l = pdDrains(c, body);
+  if(!l.length) return '';
+  return pdRefillDoneDate(c, l[0].date) || l[0].date;
 }
 
 // A date some months on, as YYYY-MM-DD; the 31st of a short month lands on its last day

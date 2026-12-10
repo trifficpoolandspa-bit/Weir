@@ -1,0 +1,866 @@
+// ---------- Jobs on the calendar: the "Create this job?" window (Dec 9) ----------
+// One window for every job made from the calendar page. Said into the bar at
+// the bottom of the calendar it opens with what was heard; started from + Job
+// it opens blank (the day already set). Every line opens a picker when its
+// value is tapped and has a microphone of its own. Creating goes through the
+// same code the existing forms use (acalAddFilterCleans, acalAddDrains, and the
+// same records a task or work order form saves), so syncing and the office
+// copy work exactly as before. It only ever ADDS the one job confirmed.
+// State lives in vjState (app-09-startup.js).
+
+function vjCustName(c){ return c ? ((typeof displayName === 'function' ? displayName(c.name) : c.name) || 'Customer') : ''; }
+function vjTechs(){ return techniciansInOrder().filter(t => t && t.id); }
+function vjTechName(id){ return id ? acalTechName(id) : ''; }
+function vjIsGroupJob(){ return vjState.st && (vjState.st.Job === 'Pool drain' || vjState.st.Job === 'Filter clean'); }
+function vjIso(d){ return owLocalISO(d); }
+function vjAddDays(iso, n){ const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return vjIso(d); }
+function vjDayLabel(iso){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return '';
+  return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'});
+}
+function vjOrd(n){ return n === 1 ? 'Next day' : n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'}[n % 10] || 'th')) + ' day'; }
+function vjMoney(n){ return '$' + (Number(n) || 0).toFixed(2); }
+function vjCols(k){ try{ return jobKindColours(k); }catch(e){ return ['#C3DEF3', '#174C78']; } }
+
+// The keys (lines) each kind of job shows
+function vjKeys(){
+  const st = vjState.st;
+  if(st.Job === 'Filter clean') return ['Job', 'Customers', 'Day', 'Technician'];
+  if(st.Job === 'Pool drain'){ const k = ['Job', 'Customers', 'Day', 'Technician']; if(st.Overnight) k.push('Cleaning'); return k; }
+  if(st.Job === 'Clean & refill') return ['Job', 'Customer', 'Day', 'Technician', 'Follows drain'];
+  const k = ['Job', 'Customer', 'Day', 'Technician'];
+  if(st.Job === 'Task' || st.Job === 'Work order'){ k.push('Repeat'); if(st.RepeatKey !== 'none') k.push('Until'); }
+  return k;
+}
+
+function vjRepeatText(){
+  const st = vjState.st;
+  if(!st.RepeatKey || st.RepeatKey === 'none') return 'Just once';
+  if(st.RepeatKey === 'custom') return 'Every ' + st.Every + ' ' + (st.Every === 1 ? st.Unit.replace(/s$/, '') : st.Unit);
+  const f = VJ_REPEATS.find(r => r[0] === st.RepeatKey);
+  return f ? f[1] : '';
+}
+
+function vjVal(k){
+  const st = vjState.st;
+  if(k === 'Job') return st.Job;
+  if(k === 'Customers'){
+    const n = st.Customers.map(id => vjCustName(acalCust(id))).filter(Boolean);
+    return n.length > 2 ? n[0] + ', ' + n[1] + ' +' + (n.length - 2) : n.join(', ');
+  }
+  if(k === 'Customer') return st.Customer === 'none' ? 'No customer' : vjCustName(acalCust(st.Customer));
+  if(k === 'Day') return vjDayLabel(st.Day);
+  if(k === 'Technician') return st.Technician ? vjTechName(st.Technician) : (vjIsGroupJob() ? 'Each customer’s own' : '');
+  if(k === 'Repeat') return vjRepeatText();
+  if(k === 'Until') return st.Until ? vjDayLabel(st.Until) : 'No end date';
+  if(k === 'Cleaning') return vjOrd(st.Days) + (st.Day ? ' · ' + vjDayLabel(vjAddDays(st.Day, st.Days)) : '');
+  if(k === 'Follows drain') return st.Follows ? 'Drain · ' + vjDayLabel((vjDrainsFor(st.Customer).find(e => e.id === st.Follows) || {}).date) : 'None';
+  return '';
+}
+
+// A customer's drains on the calendar that have no Clean & refill yet
+function vjDrainsFor(custId){
+  if(!custId || custId === 'none') return [];
+  return (acalOffice.drainCalendar || []).filter(e => e && String(e.customerId) === String(custId) && e.date)
+    .filter(e => !(tasks || []).some(t => t && t.refillOf === e.id && !t.done))
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
+}
+
+function vjInit(job, prev){
+  prev = prev || {};
+  const oneId = prev.Customer && prev.Customer !== 'none' ? prev.Customer : ((prev.Customers || [])[0] || '');
+  const manyIds = prev.Customers && prev.Customers.length ? prev.Customers.slice() : (oneId ? [oneId] : []);
+  const n = {Job: job, Day: prev.Day || '', RepeatKey: 'none', Every: 6, Unit: 'weeks', Until: ''};
+  const tech = prev.Technician || '';
+  if(job === 'Pool drain' || job === 'Filter clean'){
+    n.Customers = manyIds; n.Technician = tech; n.Photo = true; n.Email = true;
+    if(job === 'Pool drain'){ n.Overnight = true; n.Days = 1; n.ovTouched = false; }
+  } else {
+    n.Customer = oneId || (prev.Customer === 'none' && job === 'Task' ? 'none' : '');
+    n.Technician = tech; n.techAuto = !!prev.techAuto;
+    if(job === 'Work order') Object.assign(n, {Notes: '', Photo: true, Video: false, Email: true, Prices: true, Lines: []});
+    if(job === 'Task') Object.assign(n, {Title: '', Details: '', Photo: false, Video: false, Email: false});
+    if(job === 'Clean & refill'){ Object.assign(n, {Follows: '', Details: '', Photo: true, Video: false, Email: true}); delete n.RepeatKey; delete n.Every; delete n.Unit; delete n.Until; }
+  }
+  if(n.Customers) vjOvSyncOn(n);
+  return n;
+}
+
+// Overnight starts as the customers' own settings, until it is changed here
+function vjOvSyncOn(n){
+  if(n.Job !== 'Pool drain' || n.ovTouched) return;
+  const cs = n.Customers.map(id => acalCust(id)).filter(Boolean);
+  n.Overnight = cs.length ? cs.every(c => c.drainOvernight !== false) : true;
+  const first = cs.find(c => c.drainOvernight !== false) || cs[0];
+  n.Days = first ? Math.max(1, Math.min(30, Math.round(Number(first.drainCleanDays) || 1))) : 1;
+}
+
+function vjReady(){
+  const st = vjState.st;
+  if(!st.Job || !st.Day || st.Day < todayDateStr()) return false;
+  if(st.Job === 'Pool drain' || st.Job === 'Filter clean') return st.Customers.length > 0;
+  if(!st.Technician) return false;
+  if(st.Job === 'Work order') return !!st.Customer && st.Customer !== 'none' && st.Lines.some(l => String(l.description || '').trim());
+  if(st.Job === 'Task') return !!String(st.Title || '').trim();
+  if(st.Job === 'Clean & refill') return !!st.Customer && st.Customer !== 'none';
+  return false;
+}
+
+// A customer's own technician fills in when the line is blank, or was only
+// filled in that way; a technician chosen by hand is never replaced
+function vjAutofill(custId){
+  const st = vjState.st;
+  vjState.fillMsg = '';
+  if(!custId || custId === 'none') return;
+  if(st.Technician && !st.techAuto) return;
+  const c = acalCust(custId);
+  const tid = c && c.technicianId && vjTechs().some(t => String(t.id) === String(c.technicianId)) ? String(c.technicianId) : '';
+  st.Technician = tid; st.techAuto = !!tid;
+  if(tid){ vjState.spoken = 'Technician'; vjState.fillMsg = vjTechName(tid) + ' is ' + vjCustName(c) + '’s technician, filled in'; }
+}
+
+function vjBack(k, v){
+  const st = vjState.st;
+  vjState.fillMsg = ''; vjState.spoken = null;
+  if(k === 'Job'){ if(v !== st.Job){ vjState.st = vjInit(v, st); if(vjState.st.Customer && !vjIsGroupJob()) vjAutofill(vjState.st.Customer); } }
+  else {
+    st[k] = v;
+    if(k === 'Technician') st.techAuto = false;
+    if(k === 'Customer'){ st.Follows = ''; vjAutofill(v); }
+    if(k === 'Customers'){ vjOvSyncOn(st); }
+  }
+  vjSummary(null);
+}
+
+// ----- the window -----
+function vjBox(html){
+  const old = document.getElementById('vcOverlay'); if(old) old.remove();
+  const o = document.createElement('div');
+  o.className = 'confirm-overlay'; o.id = 'vcOverlay';
+  o.innerHTML = '<div class="confirm-box">' + html + '</div>';
+  o.addEventListener('click', e=>{ if(e.target === o){ vjStopListening(); o.remove(); } });
+  document.body.appendChild(o);
+  return o;
+}
+function vjHead(t){ return '<h2 style="margin:0 0 12px;font-size:17px;">' + acalEsc(t) + '</h2>'; }
+function vjFoot(){ return '<div class="btn-row" style="display:flex;margin-top:14px;"><button class="btn btn-ghost" type="button" id="vcBack">Back</button></div>'; }
+
+function vjChecks(keys){
+  const st = vjState.st;
+  const label = {Photo: 'Photo required', Video: 'Video required', Email: 'Email customer', Prices: 'Include prices', Overnight: 'Overnight drain'};
+  return '<div class="vc-checks vc-grid">' + keys.map(k => '<label class="inline-check"><input type="checkbox" data-c="' + k + '" ' + (st[k] ? 'checked' : '') + '> ' + label[k] + '</label>').join('') + '</div>';
+}
+
+function vjFlow(){
+  const st = vjState.st, a = vjCols('pool drain'), b = vjCols('clean refill');
+  if(!st.Overnight) return '<div class="vc-flow vc-flow-same"><span class="vc-same">Drained and finished the same day</span></div>';
+  return '<div class="vc-flow"><div class="vc-step"><span class="vc-tag" style="background:' + a[0] + ';color:' + a[1] + '">Drain</span><b>' + acalEsc(vjDayLabel(st.Day) || '—') + '</b></div>'
+    + '<span class="vc-arrow" aria-hidden="true"></span><div class="vc-step"><span class="vc-tag" style="background:' + b[0] + ';color:' + b[1] + '">Clean &amp; refill</span><b>' + acalEsc(st.Day ? vjDayLabel(vjAddDays(st.Day, st.Days)) : '—') + '</b></div></div>';
+}
+
+function vjFollowStrip(){
+  const st = vjState.st, a = vjCols('pool drain'), b = vjCols('clean refill');
+  const e = st.Follows ? vjDrainsFor(st.Customer).find(x => x.id === st.Follows) : null;
+  if(!e) return '<div class="vc-flow vc-flow-same"><span class="vc-same">On its own, not linked to a drain</span></div>';
+  return '<div class="vc-flow"><div class="vc-step"><span class="vc-tag" style="background:' + a[0] + ';color:' + a[1] + '">Drain</span><b>' + acalEsc(vjDayLabel(e.date)) + '</b></div>'
+    + '<span class="vc-arrow" aria-hidden="true"></span><div class="vc-step"><span class="vc-tag" style="background:' + b[0] + ';color:' + b[1] + '">Clean &amp; refill</span><b>' + acalEsc(vjDayLabel(st.Day) || '—') + '</b></div></div>';
+}
+
+function vjTextField(label, key, opts){
+  const st = vjState.st, live = vjState.lf === key;
+  const tag = opts.area ? '<textarea id="vc' + key + '" rows="' + opts.rows + '" data-no-mic="1" data-no-note-mic="1" placeholder="' + (live ? 'Listening…' : acalEsc(opts.ph)) + '">' + (live ? '' : acalEsc(st[key] || '')) + '</textarea>'
+    : '<input type="text" id="vc' + key + '" data-no-mic="1" value="' + (live ? '' : acalEsc(st[key] || '')) + '" placeholder="' + (live ? 'Listening…' : acalEsc(opts.ph)) + '">';
+  return '<div class="vc-field"><label>' + label + '</label><div class="vc-fw' + (live ? ' vc-live' : '') + '">' + tag
+    + '<button type="button" class="vc-mic vc-fmic' + (live ? ' vc-live' : '') + '" data-f="' + key + '" title="Say it">' + VJ_MIC + '</button></div></div>';
+}
+
+function vjLinesTotal(){ return (vjState.st.Lines || []).reduce((t, l) => t + (parseFloat(l.qty) || 0) * (parseFloat(l.price) || 0), 0); }
+
+function vjWoFields(){
+  const st = vjState.st, live = vjState.lf === 'Lines';
+  const lines = st.Lines.map((l, i)=>{
+    const known = l.price !== '' && l.price != null;
+    return '<div class="awc-line" data-i="' + i + '"><button type="button" class="vc-ln-desc" data-i="' + i + '" title="Choose a product or service">' + acalEsc(l.description || 'Choose…') + '</button>'
+      + '<input type="number" class="vc-ln-qty" data-i="' + i + '" value="' + acalEsc(l.qty) + '" placeholder="Qty">'
+      + '<div class="vc-ln-pw"><span>$</span><input type="number" class="vc-ln-price' + (known ? '' : ' vc-need') + '" data-i="' + i + '" value="' + acalEsc(l.price) + '" placeholder="Price"></div>'
+      + '<button type="button" data-x-drawn="bin" class="awc-x" data-i="' + i + '" aria-label="Remove" title="Remove"><svg class="weir-bin" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button></div>'
+      + (known || !String(l.description || '').trim() || awcHasProduct(l.description) ? '' : '<button type="button" class="vc-addps" data-i="' + i + '"><span style="font-size:15px;line-height:1;margin-right:5px;">+</span>Add to Products &amp; Services</button>');
+  }).join('');
+  return '<div class="vc-field"><div class="vc-lh"><label>Line items</label></div>'
+    + '<div class="vc-fw' + (live ? ' vc-live' : '') + '" style="display:block;border:0;background:transparent;overflow:visible;"><div class="vc-lines">' + (lines || '<p class="vc-line" style="margin:4px 0 8px;">' + (live ? 'Listening…' : 'No line items yet') + '</p>') + '</div></div>'
+    + '<div class="vc-lbtns"><button type="button" class="btn btn-ghost vc-addline">+ Add line item</button>'
+    + '<button type="button" class="vc-mic vc-lmic' + (live ? ' vc-live' : '') + '" title="Say line items">' + VJ_MIC + '</button></div></div>'
+    + vjTextField('Notes (optional)', 'Notes', {area: true, rows: 3, ph: 'Any additional details for the technician...'})
+    + vjChecks(['Photo', 'Email', 'Video', 'Prices'])
+    + '<div class="vc-total"><span>Total</span><span id="vcTotal">' + vjMoney(vjLinesTotal()) + '</span></div>';
+}
+
+function vjSummary(listening){
+  const st = vjState.st;
+  const keys = vjKeys();
+  const manual = vjState.manual;
+  let body = '<h2 style="margin:0 0 4px;font-size:17px;">' + (manual ? 'New ' + (st.Job ? st.Job.toLowerCase() : 'job') : 'Create this job?') + '</h2>'
+    + '<p class="vc-line">' + (manual ? 'Tap a line to fill it in, or use its microphone' : 'You said: “' + acalEsc(vjState.said) + '”') + '</p>'
+    + '<div class="vc-rows">' + keys.map(k =>
+      '<div class="vc-row' + (listening === k ? ' listening' : '') + (vjState.spoken === k ? ' changed' : '') + '" data-k="' + k + '">'
+      + '<button type="button" class="vc-val"><span class="vc-k">' + (k === 'Follows drain' ? 'Follows' : k) + '</span><span class="vc-v' + (!vjVal(k) && listening !== k ? ' vc-empty' : '') + '">'
+      + (listening === k ? 'Listening…' : acalEsc(vjVal(k) || 'Choose…')) + '</span><span class="vc-chev">›</span></button>'
+      + '<button type="button" class="vc-mic" title="Say it" aria-label="Say ' + k + '">' + VJ_MIC + '</button></div>').join('') + '</div>'
+    + (vjState.fillMsg ? '<p class="vc-line vc-fill">' + acalEsc(vjState.fillMsg) + '</p>' : '');
+  if(st.Job === 'Filter clean') body += vjChecks(['Photo', 'Email']) + '<p class="vc-line vc-note">For customers on their own, not in a group.</p>';
+  if(st.Job === 'Pool drain') body += vjFlow() + vjChecks(['Photo', 'Email', 'Overnight'])
+    + '<p class="vc-line vc-note">Every body of water each customer has is drained.' + (st.Overnight ? ' Moving or removing the drain moves or removes its Clean &amp; refill too.' : '') + '</p>';
+  if(st.Job === 'Clean & refill') body += vjFollowStrip() + vjTextField('Details (optional)', 'Details', {area: true, rows: 3, ph: 'Anything the technician needs to know'}) + vjChecks(['Photo', 'Video', 'Email']);
+  if(st.Job === 'Work order') body += vjWoFields();
+  if(st.Job === 'Task') body += vjTextField('Task', 'Title', {ph: 'e.g. Check the heater plate'}) + vjTextField('Details (optional)', 'Details', {area: true, rows: 4, ph: 'Anything the technician needs to know'}) + vjChecks(['Photo', 'Video', 'Email']);
+  body += '<div class="btn-row" style="display:flex;"><button class="btn btn-ghost" type="button" id="vcCancel">Cancel</button><button class="btn btn-primary' + (vjReady() ? '' : ' vc-off') + '" type="button" id="vcOk">Create job</button></div>';
+  const o = vjBox(body);
+  vjWire(o);
+}
+
+function vjWire(o){
+  const st = vjState.st;
+  const refreshOk = ()=>{ const b = o.querySelector('#vcOk'); if(b) b.classList.toggle('vc-off', !vjReady()); };
+  o.querySelector('#vcCancel').onclick = ()=>{ vjStopListening(); o.remove(); };
+  o.querySelector('#vcOk').onclick = ()=>{ if(!vjReady()){ vjWhyNot(); return; } vjCreate(o); };
+  o.querySelectorAll('.vc-checks input').forEach(c => c.onchange = ()=>{
+    st[c.dataset.c] = c.checked;
+    if(c.dataset.c === 'Overnight'){ st.ovTouched = true; vjSummary(null); }
+  });
+  const nt = o.querySelector('#vcNotes'); if(nt) nt.oninput = ()=>{ st.Notes = nt.value; };
+  const ti = o.querySelector('#vcTitle'); if(ti) ti.oninput = ()=>{ st.Title = ti.value; refreshOk(); };
+  const td = o.querySelector('#vcDetails'); if(td) td.oninput = ()=>{ st.Details = td.value; };
+  o.querySelectorAll('.vc-ln-qty').forEach(i => i.oninput = ()=>{ st.Lines[+i.dataset.i].qty = i.value; o.querySelector('#vcTotal').textContent = vjMoney(vjLinesTotal()); });
+  o.querySelectorAll('.vc-ln-price').forEach(i => i.oninput = ()=>{ st.Lines[+i.dataset.i].price = i.value; o.querySelector('#vcTotal').textContent = vjMoney(vjLinesTotal()); });
+  o.querySelectorAll('.awc-x').forEach(b => b.onclick = ()=>{ st.Lines.splice(+b.dataset.i, 1); vjSummary(null); });
+  o.querySelectorAll('.vc-ln-desc').forEach(b => b.onclick = ()=> vjProductPicker(+b.dataset.i));
+  o.querySelectorAll('.vc-addps').forEach(b => b.onclick = ()=>{
+    const l = st.Lines[+b.dataset.i];
+    try{ awcProductWindow({name: l.description, price: l.price, onSaved: saved=>{ l.description = saved.name; l.price = saved.price == null ? '' : saved.price; vjSummary(null); }}); }
+    catch(e){ showToast('Add it under Products & Services first'); }
+  });
+  const al = o.querySelector('.vc-addline'); if(al) al.onclick = ()=> vjProductPicker(-1);
+  const lm = o.querySelector('.vc-lmic'); if(lm) lm.onclick = ()=> vjRowSpeech('Lines');
+  o.querySelectorAll('.vc-fmic').forEach(b => b.onclick = ()=> vjRowSpeech(b.dataset.f));
+  o.querySelectorAll('.vc-row').forEach(r=>{
+    const k = r.dataset.k;
+    r.querySelector('.vc-val').onclick = ()=> vjPicker(k);
+    r.querySelector('.vc-mic').onclick = ()=> vjRowSpeech(k);
+  });
+}
+
+function vjWhyNot(){
+  const st = vjState.st;
+  if(!st.Job) return showToast('Choose the job first');
+  if(!st.Day) return showToast('Choose a day first');
+  if(st.Day < todayDateStr()) return showToast('That day has passed');
+  if((st.Job === 'Pool drain' || st.Job === 'Filter clean') && !st.Customers.length) return showToast('Add a customer');
+  if(st.Job !== 'Pool drain' && st.Job !== 'Filter clean' && !st.Technician) return showToast('Choose a technician');
+  if(st.Job === 'Task') return showToast('Say what needs doing');
+  if(st.Job === 'Work order') return showToast(!st.Customer || st.Customer === 'none' ? 'Add a customer' : 'Add a line item');
+  if(st.Job === 'Clean & refill') return showToast('Add a customer');
+}
+
+// ----- pickers -----
+function vjPicker(k){
+  const st = vjState.st;
+  vjStopListening();
+  if(k === 'Customers') return vjPickCustomers();
+  if(k === 'Cleaning') return vjPickCleaning();
+  if(k === 'Follows drain') return vjPickFollow();
+  if(k === 'Day' || k === 'Until') return vjPickDay(k);
+  const listBtns = (items, cur)=> '<div class="vc-list">' + items.map(x => '<button type="button" class="' + (cur === x[0] ? 'on' : '') + '" data-v="' + acalEsc(x[0]) + '">' + acalEsc(x[1]) + (x[2] ? '<small>' + acalEsc(x[2]) + '</small>' : '') + '</button>').join('') + '</div>';
+  let html = '';
+  if(k === 'Job') html = vjHead('Choose a job') + listBtns(VJ_JOBS.map(j => [j, j]), st.Job);
+  if(k === 'Technician'){
+    const items = (vjIsGroupJob() ? [['', 'Each customer’s own']] : []).concat(vjTechs().map(t => [String(t.id), t.name || 'Technician']));
+    html = vjHead('Choose a technician') + listBtns(items, st.Technician);
+  }
+  if(k === 'Repeat') html = vjHead('Repeat') + '<div class="vc-list">' + VJ_REPEATS.map(r => '<button type="button" class="' + (st.RepeatKey === r[0] ? 'on' : '') + '" data-v="' + r[0] + '">' + r[1] + '</button>').join('')
+    + '<button type="button" data-custom="1" class="' + (st.RepeatKey === 'custom' ? 'on' : '') + '">Every… (choose)</button></div>';
+  if(k === 'Customer') html = vjHead('Choose a customer') + '<input type="text" id="vcSearch" class="vc-search" placeholder="Search customers" autocomplete="off"><div class="vc-list vc-scroll" id="vcCl"></div>';
+  const o = vjBox(html + vjFoot());
+  o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
+  o.querySelectorAll('.vc-list button[data-v]').forEach(b => b.onclick = ()=>{
+    if(k === 'Repeat'){ st.RepeatKey = b.dataset.v; vjState.spoken = null; vjSummary(null); return; }
+    vjBack(k, b.dataset.v);
+  });
+  const cu = o.querySelector('[data-custom]'); if(cu) cu.onclick = ()=> vjCustomRepeat();
+  if(k === 'Customer'){
+    const draw = ()=>{
+      const q = o.querySelector('#vcSearch').value.trim().toLowerCase();
+      const list = awcCustomers().filter(c => [c.name, c.address].filter(Boolean).join(' ').toLowerCase().includes(q))
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).slice(0, 60);
+      o.querySelector('#vcCl').innerHTML = (st.Job === 'Task' && 'no customer'.includes(q) ? '<button type="button" class="' + (st.Customer === 'none' ? 'on' : '') + '" data-v="none">No customer<small>A task on its own</small></button>' : '')
+        + list.map(c => '<button type="button" class="' + (String(st.Customer) === String(c.id) ? 'on' : '') + '" data-v="' + acalEsc(c.id) + '">' + acalEsc(vjCustName(c)) + '<small>' + acalEsc((c.address || 'No address on file') + (c.technicianId ? ' · ' + acalTechName(c.technicianId) : '')) + '</small></button>').join('');
+      o.querySelectorAll('#vcCl button').forEach(b => b.onclick = ()=> vjBack('Customer', b.dataset.v));
+    };
+    o.querySelector('#vcSearch').oninput = draw; draw();
+  }
+}
+
+function vjPickCustomers(){
+  const st = vjState.st;
+  const o = vjBox(vjHead('Choose customers') + '<input type="text" id="vcSearch" class="vc-search" placeholder="Search customers" autocomplete="off"><div class="vc-list vc-scroll" id="vcCl"></div>'
+    + '<div class="btn-row" style="display:flex;margin-top:14px;"><button class="btn btn-ghost" type="button" id="vcBack">Back</button><button class="btn btn-primary" type="button" id="vcDone">Done</button></div>');
+  const draw = ()=>{
+    const q = o.querySelector('#vcSearch').value.trim().toLowerCase();
+    const list = awcCustomers().filter(c => [c.name, c.address].filter(Boolean).join(' ').toLowerCase().includes(q))
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).slice(0, 80);
+    o.querySelector('#vcCl').innerHTML = list.map(c => { const on = st.Customers.indexOf(c.id) !== -1;
+      return '<button type="button" class="vc-tick ' + (on ? 'on' : '') + '" data-v="' + acalEsc(c.id) + '"><span class="vc-box">' + (on ? '✓' : '') + '</span><span>' + acalEsc(vjCustName(c)) + '<small>' + acalEsc((c.address || 'No address on file') + (c.technicianId ? ' · ' + acalTechName(c.technicianId) : '')) + '</small></span></button>'; }).join('');
+    o.querySelectorAll('#vcCl button').forEach(b => b.onclick = ()=>{
+      const id = b.dataset.v;
+      st.Customers = st.Customers.indexOf(id) !== -1 ? st.Customers.filter(x => x !== id) : st.Customers.concat(id);
+      vjOvSyncOn(st); draw();
+    });
+  };
+  o.querySelector('#vcSearch').oninput = draw; draw();
+  o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
+  o.querySelector('#vcDone').onclick = ()=>{ vjState.spoken = null; vjState.fillMsg = ''; vjSummary(null); };
+}
+
+function vjPickCleaning(){
+  const st = vjState.st;
+  const opts = [[0, 'Same day', 'Drained and finished the same day']].concat([1, 2, 3, 4, 5, 6, 7].map(n => [n, vjOrd(n), st.Day ? vjDayLabel(vjAddDays(st.Day, n)) : '']));
+  if(st.Overnight && st.Days > 7) opts.push([st.Days, vjOrd(st.Days), st.Day ? vjDayLabel(vjAddDays(st.Day, st.Days)) : '']);
+  const o = vjBox(vjHead('Cleaning') + '<div class="vc-list vc-scroll">' + opts.map(x => '<button type="button" data-n="' + x[0] + '" class="' + ((st.Overnight ? st.Days : 0) === x[0] ? 'on' : '') + '">' + x[1] + '<small>' + acalEsc(x[2]) + '</small></button>').join('') + '</div>' + vjFoot());
+  o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
+  o.querySelectorAll('.vc-list button').forEach(b => b.onclick = ()=>{
+    const n = +b.dataset.n; st.ovTouched = true;
+    if(n === 0) st.Overnight = false; else { st.Overnight = true; st.Days = n; }
+    vjState.spoken = null; vjSummary(null);
+  });
+}
+
+function vjPickFollow(){
+  const st = vjState.st;
+  const drains = vjDrainsFor(st.Customer);
+  const o = vjBox(vjHead('Follows which drain?')
+    + '<p class="vc-line">' + (st.Customer ? acalEsc(vjCustName(acalCust(st.Customer))) + '’s drains on the calendar' : 'Choose a customer first') + '</p><div class="vc-list">'
+    + drains.map(e => '<button type="button" data-v="' + acalEsc(e.id) + '" class="' + (st.Follows === e.id ? 'on' : '') + '">Drain · ' + acalEsc(vjDayLabel(e.date)) + '<small>Moves with that drain</small></button>').join('')
+    + '<button type="button" data-v="" class="' + (!st.Follows ? 'on' : '') + '">None<small>A Clean &amp; refill on its own</small></button></div>' + vjFoot());
+  o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
+  o.querySelectorAll('.vc-list button').forEach(b => b.onclick = ()=>{
+    st.Follows = b.dataset.v; vjState.spoken = null;
+    const e = drains.find(x => x.id === st.Follows);
+    if(e && !st.Details) st.Details = 'Second day of the overnight drain on ' + vjDayLabel(e.date) + '.';
+    vjSummary(null);
+  });
+}
+
+function vjPickDay(k){
+  const st = vjState.st;
+  const start = st[k] || st.Day || todayDateStr();
+  let ym = start.slice(0, 7);
+  const o = vjBox('');
+  const draw = ()=>{
+    const [y, m] = ym.split('-').map(Number);
+    const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+    const today = todayDateStr(), min = k === 'Until' ? (st.Day || today) : today;
+    let g = '<div class="vc-cal"><div class="vc-cal-nav"><button type="button" id="vcPrev" aria-label="Earlier month">‹</button><div class="vc-cal-h">'
+      + new Date(y, m - 1, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'}) + '</div><button type="button" id="vcNext" aria-label="Later month">›</button></div><div class="vc-cal-g">'
+      + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => '<b>' + x + '</b>').join('');
+    for(let i = 0; i < first; i++) g += '<i></i>';
+    for(let d = 1; d <= days; d++){
+      const iso = ym + '-' + String(d).padStart(2, '0');
+      g += '<button type="button" data-d="' + iso + '" ' + (iso < min ? 'disabled style="opacity:.35;"' : '') + ' class="' + (iso === st[k] ? 'on' : '') + (iso === today ? ' today' : '') + '">' + d + '</button>';
+    }
+    g += '</div></div>';
+    o.querySelector('.confirm-box').innerHTML = vjHead(k === 'Until' ? 'Repeat until' : 'Choose a day')
+      + (k === 'Until' ? '<div class="vc-list" style="margin:0 0 10px;"><button type="button" data-none="1" class="' + (!st.Until ? 'on' : '') + '">No end date<small>Keep going for a year</small></button></div>' : '') + g + vjFoot();
+    o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
+    o.querySelector('#vcPrev').onclick = ()=>{ ym = vjIso(new Date(y, m - 2, 1)).slice(0, 7); draw(); };
+    o.querySelector('#vcNext').onclick = ()=>{ ym = vjIso(new Date(y, m, 1)).slice(0, 7); draw(); };
+    o.querySelectorAll('.vc-cal-g button').forEach(b => b.onclick = ()=> vjBack(k, b.dataset.d));
+    const none = o.querySelector('[data-none]'); if(none) none.onclick = ()=> vjBack('Until', '');
+  };
+  draw();
+}
+
+function vjCustomRepeat(){
+  const st = vjState.st;
+  let u = st.Unit || 'weeks';
+  const o = vjBox(vjHead('Repeat every') + '<div style="display:flex;align-items:center;gap:10px;margin:0 0 4px;"><span style="font-size:13px;color:var(--muted);">Every</span>'
+    + '<input type="number" id="vcN" min="1" max="365" value="' + (st.Every || 6) + '" class="vc-n"><div class="vc-units"><button type="button" data-u="weeks" class="' + (u === 'weeks' ? 'on' : '') + '">weeks</button><button type="button" data-u="days" class="' + (u === 'days' ? 'on' : '') + '">days</button></div></div>'
+    + '<div class="btn-row" style="display:flex;margin-top:14px;"><button class="btn btn-ghost" type="button" id="vcBack">Back</button><button class="btn btn-primary" type="button" id="vcDone">Done</button></div>');
+  o.querySelectorAll('.vc-units button').forEach(b => b.onclick = ()=>{ u = b.dataset.u; o.querySelectorAll('.vc-units button').forEach(x => x.classList.toggle('on', x === b)); });
+  o.querySelector('#vcBack').onclick = ()=> vjPicker('Repeat');
+  o.querySelector('#vcDone').onclick = ()=>{
+    const n = parseInt(o.querySelector('#vcN').value, 10);
+    st.Every = n > 0 ? Math.min(n, u === 'days' ? 365 : 52) : 1; st.Unit = u; st.RepeatKey = 'custom'; vjState.spoken = null; vjSummary(null);
+  };
+}
+
+function vjProductPicker(i){
+  const st = vjState.st;
+  vjStopListening();
+  const o = vjBox(vjHead('Choose a product or service') + '<input type="text" id="vcSearch" class="vc-search" placeholder="Search products and services" autocomplete="off"><div class="vc-list vc-scroll" id="vcCl"></div>' + vjFoot());
+  o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
+  const all = (lsGet('productsServices') || []).filter(p => p && p.name);
+  const draw = ()=>{
+    const q = o.querySelector('#vcSearch').value.trim().toLowerCase();
+    const list = all.filter(p => String(p.name).toLowerCase().includes(q)).slice(0, 60);
+    o.querySelector('#vcCl').innerHTML = list.map((p, n) => '<button type="button" data-n="' + all.indexOf(p) + '">' + acalEsc(p.name) + '<small>' + (p.price === '' || p.price == null ? 'No price' : vjMoney(p.price)) + '</small></button>').join('') || '<p class="vc-line" style="text-align:center;margin:10px 0;">No match</p>';
+    o.querySelectorAll('#vcCl button').forEach(b => b.onclick = ()=>{
+      const p = all[+b.dataset.n];
+      if(i < 0) st.Lines.push({description: p.name, qty: 1, price: p.price == null ? '' : p.price});
+      else { st.Lines[i].description = p.name; st.Lines[i].price = p.price == null ? '' : p.price; }
+      vjSummary(null);
+    });
+  };
+  o.querySelector('#vcSearch').oninput = draw; draw();
+}
+
+// ----- speech -----
+function vjStopListening(){
+  const s = vjState;
+  s.token = (s.token || 0) + 1;
+  if(s.rec){ try{ s.rec.abort(); }catch(e){} s.rec = null; }
+  s.lf = null;
+  vjBarIdle();
+}
+
+function vjBarIdle(){
+  const bar = document.getElementById('voiceBar'); if(!bar) return;
+  bar.classList.remove('listening');
+  const t = document.getElementById('vbTitle'), s = document.getElementById('vbSub');
+  if(t) t.textContent = 'Schedule jobs using voice entry';
+  if(s) s.textContent = 'Tap the microphone and say the job, customer, day and technician';
+}
+
+// One spoken phrase, handed to cb(text). Nothing listens until a microphone is tapped.
+function vjListenOnce(cb, onStop){
+  if(!pttSupported()){ showToast('Voice entry needs Chrome on Android, or Safari on iPhone'); if(onStop) onStop(); return false; }
+  if(typeof pttListening !== 'undefined' && pttListening){ showToast('Let go of the readings microphone first'); if(onStop) onStop(); return false; }
+  try{ stopNoteMic(); }catch(e){}
+  const s = vjState;
+  s.token = (s.token || 0) + 1;
+  const mine = s.token;
+  if(s.rec){ try{ s.rec.abort(); }catch(e){} }
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const rec = new Rec();
+  rec.continuous = false; rec.interimResults = false; rec.lang = 'en-US';
+  let got = '';
+  rec.onresult = e=>{
+    for(let i = e.resultIndex; i < e.results.length; i++){ if(e.results[i].isFinal) got += ' ' + String(e.results[i][0].transcript || ''); }
+  };
+  rec.onerror = e=>{
+    const err = e && e.error;
+    if(err === 'not-allowed' || err === 'service-not-allowed') showToast('Allow the microphone for Weir to use voice entry');
+  };
+  rec.onend = ()=>{
+    if(s.token !== mine) return;
+    s.rec = null;
+    const text = got.trim();
+    if(text) cb(text); else { showToast('Didn’t hear anything'); if(onStop) onStop(); }
+  };
+  s.rec = rec;
+  try{ rec.start(); }catch(e){ s.rec = null; if(onStop) onStop(); return false; }
+  return true;
+}
+
+// The bar: say the whole job
+function vjBarTap(){
+  const bar = document.getElementById('voiceBar');
+  if(bar.classList.contains('listening')){ vjStopListening(); return; }
+  bar.classList.add('listening');
+  document.getElementById('vbTitle').textContent = 'Listening…';
+  document.getElementById('vbSub').textContent = 'Say the job, customer, day and technician. Tap again to stop';
+  const ok = vjListenOnce(text => { vjBarIdle(); vjOpenSaid(text); }, vjBarIdle);
+  if(!ok) vjBarIdle();
+}
+
+// A line's own microphone: say a replacement for that line only
+function vjRowSpeech(k){
+  const s = vjState;
+  if(s.rec && s.lf === k){ vjStopListening(); vjSummary(null); return; }
+  s.lf = k;
+  vjSummary(k === 'Lines' || k === 'Title' || k === 'Details' || k === 'Notes' ? null : k);
+  vjListenOnce(text => {
+    s.lf = null;
+    if(!document.getElementById('vcOverlay')) return;
+    vjApplySpoken(k, text);
+  }, ()=>{ s.lf = null; if(document.getElementById('vcOverlay')) vjSummary(null); });
+}
+
+function vjApplySpoken(k, text){
+  const st = vjState.st;
+  let ok = true;
+  vjState.fillMsg = '';
+  if(k === 'Job'){ const j = vjParseJob(text); if(j){ vjState.spoken = 'Job'; if(j !== st.Job) vjState.st = vjInit(j, st); } else ok = false; }
+  else if(k === 'Customer'){ const m = vjMatchCustomers(text); if(m.length){ st.Customer = m[0]; st.Follows = ''; vjState.spoken = 'Customer'; vjAutofill(m[0]); } else if(st.Job === 'Task' && /no customer|nobody|none/i.test(text)){ st.Customer = 'none'; vjState.spoken = 'Customer'; } else ok = false; }
+  else if(k === 'Customers'){ const m = vjMatchCustomers(text); if(m.length){ m.forEach(id => { if(st.Customers.indexOf(id) === -1) st.Customers.push(id); }); vjOvSyncOn(st); vjState.spoken = 'Customers'; } else ok = false; }
+  else if(k === 'Day'){ const d = vjParseDay(text); if(d){ st.Day = d; vjState.spoken = 'Day'; } else ok = false; }
+  else if(k === 'Until'){ const d = vjParseDay(text); if(d){ st.Until = d; vjState.spoken = 'Until'; } else if(/no end|never|forever|keep going/i.test(text)){ st.Until = ''; vjState.spoken = 'Until'; } else ok = false; }
+  else if(k === 'Technician'){
+    const t = vjMatchTech(text, true);
+    if(t !== null){ st.Technician = t; st.techAuto = false; vjState.spoken = 'Technician'; }
+    else if(vjIsGroupJob() && /each|own|their|assigned/i.test(text)){ st.Technician = ''; vjState.spoken = 'Technician'; }
+    else ok = false;
+  }
+  else if(k === 'Repeat'){ const r = vjParseRepeat(text); if(r){ Object.assign(st, r); vjState.spoken = 'Repeat'; } else ok = false; }
+  else if(k === 'Cleaning'){ const n = vjParseCleaning(text); if(n !== null){ st.ovTouched = true; if(n === 0) st.Overnight = false; else { st.Overnight = true; st.Days = n; } vjState.spoken = 'Cleaning'; } else ok = false; }
+  else if(k === 'Follows drain'){
+    if(/none|own|no drain|nothing/i.test(text)){ st.Follows = ''; vjState.spoken = 'Follows drain'; }
+    else { const d = vjParseDay(text); const e = d && vjDrainsFor(st.Customer).find(x => x.date === d); if(e){ st.Follows = e.id; if(!st.Details) st.Details = 'Second day of the overnight drain on ' + vjDayLabel(e.date) + '.'; vjState.spoken = 'Follows drain'; } else ok = false; }
+  }
+  else if(k === 'Title' || k === 'Details' || k === 'Notes'){
+    const t = noteMicTidy(text);
+    if(t){ if(k === 'Title') st[k] = t.replace(/\.$/, ''); else st[k] = t; } else ok = false;
+  }
+  else if(k === 'Lines'){ const l = vjParseLines(text); if(l.length){ st.Lines = st.Lines.concat(l); } else ok = false; }
+  if(!ok) showToast('Couldn’t match that — try again or tap the line');
+  vjSummary(null);
+}
+
+// ----- understanding what was said -----
+function vjNorm(t){ return String(t || '').toLowerCase().replace(/[^a-z0-9&'\s/-]/g, ' ').replace(/\s+/g, ' ').trim(); }
+
+function vjParseJob(text){
+  const t = vjNorm(text);
+  if(/clean(ing)?\s*(and|&|n)\s*re-?fill/.test(t) || /\bre-?fill\b/.test(t)) return 'Clean & refill';
+  if(/\bdrain/.test(t)) return 'Pool drain';
+  if(/filter\s*clean/.test(t)) return 'Filter clean';
+  if(/work\s*order/.test(t)) return 'Work order';
+  if(/\btask\b/.test(t)) return 'Task';
+  return '';
+}
+
+// The date said, or '' if none. A weekday is the next one coming (not today).
+function vjParseDay(text, from){
+  const t = vjNorm(text);
+  const today = from || todayDateStr();
+  const base = new Date(today + 'T12:00:00');
+  if(/\btoday\b/.test(t)) return today;
+  if(/\btomorrow\b/.test(t)) return vjAddDays(today, 1);
+  const mi = VJ_MONTHS.findIndex(m => new RegExp('\\b' + m.slice(0, 3) + '[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b').test(t));
+  if(mi !== -1){
+    const day = +new RegExp('\\b' + VJ_MONTHS[mi].slice(0, 3) + '[a-z]*\\.?\\s+(\\d{1,2})').exec(t)[1];
+    let y = base.getFullYear(); let d = new Date(y, mi, day, 12);
+    if(vjIso(d) < today) d = new Date(y + 1, mi, day, 12);
+    if(d.getMonth() === mi) return vjIso(d);
+  }
+  const sl = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(t);
+  if(sl){
+    let y = sl[3] ? +sl[3] : base.getFullYear(); if(y < 100) y += 2000;
+    let d = new Date(y, +sl[1] - 1, +sl[2], 12);
+    if(!sl[3] && vjIso(d) < today) d = new Date(y + 1, +sl[1] - 1, +sl[2], 12);
+    if(d.getMonth() === +sl[1] - 1) return vjIso(d);
+  }
+  const wi = VJ_WEEKDAYS.findIndex(w => new RegExp('\\b' + w + '\\b').test(t));
+  if(wi !== -1){
+    let add = (wi - base.getDay() + 7) % 7; if(add === 0) add = 7;
+    return vjAddDays(today, add);
+  }
+  const ord = /\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/.exec(t);
+  if(ord){
+    const day = +ord[1];
+    for(let i = 0; i < 3; i++){
+      const d = new Date(base.getFullYear(), base.getMonth() + i, day, 12);
+      if(d.getDate() === day && vjIso(d) >= today) return vjIso(d);
+    }
+  }
+  return '';
+}
+
+// A customer's surname and first name, whether kept as "Chen, Amy" or "Amy Chen"
+function vjNameParts(c){
+  const raw = String(c && c.name || '').trim();
+  if(raw.indexOf(',') !== -1){ const [a, b] = raw.split(',', 2); return {sur: vjNorm(a), given: vjNorm(b).split(' ')[0] || ''}; }
+  const w = vjNorm(raw).split(' ').filter(Boolean);
+  return {sur: w.length > 1 ? w[w.length - 1] : '', given: w[0] || ''};
+}
+
+// ids of the customers named. A full name, or first and last; only a last name
+// counts when it is the only one that fits.
+function vjMatchCustomers(text){
+  const t = ' ' + vjNorm(text) + ' ';
+  const list = awcCustomers();
+  const found = [];
+  const scored = list.map(c => {
+    const raw = String(c.name || '');
+    const nm = vjNorm(raw), dn = vjNorm(vjCustName(c));
+    const parts = vjNameParts(c);
+    let score = 0;
+    if(nm && t.indexOf(' ' + nm + ' ') !== -1) score = 3;
+    else if(dn && t.indexOf(' ' + dn + ' ') !== -1) score = 3;
+    else if(parts.sur && parts.given && t.indexOf(' ' + parts.given + ' ') !== -1 && t.indexOf(' ' + parts.sur + ' ') !== -1) score = 3;
+    else if(parts.sur && t.indexOf(' ' + parts.sur + ' ') !== -1) score = 1;
+    return {c, score, len: nm.length};
+  }).filter(x => x.score);
+  const full = scored.filter(x => x.score === 3).sort((a, b) => b.len - a.len);
+  // A longer name swallows a shorter one that sits inside it ("Ann Chan" in "Joann Chan")
+  full.forEach(x => { if(!found.some(f => f.len > x.len && vjNorm(f.c.name).indexOf(vjNorm(x.c.name)) !== -1)) found.push(x); });
+  if(found.length) return found.map(x => x.c.id);
+  const last = scored.filter(x => x.score === 1);
+  return last.length === 1 ? [last[0].c.id] : [];
+}
+
+// A technician said by name. all=true: also returns null for "none found"
+function vjMatchTech(text, strict){
+  const t = ' ' + vjNorm(text) + ' ';
+  const techs = vjTechs();
+  const hit = techs.filter(x => { const n = vjNorm(x.name); const f = n.split(' ')[0]; return n && (t.indexOf(' ' + n + ' ') !== -1 || (f && t.indexOf(' ' + f + ' ') !== -1)); });
+  if(hit.length === 1) return String(hit[0].id);
+  return strict ? null : '';
+}
+
+function vjParseRepeat(text){
+  const t = vjNorm(text);
+  if(/\b(just once|only once|one time|once|doesn t repeat|no repeat)\b/.test(t)) return {RepeatKey: 'none'};
+  const words = {one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12};
+  let m = /\bevery\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(week|day)s?\b/.exec(t);
+  if(m){
+    const n = words[m[1]] || +m[1], u = m[2] + 's';
+    if(u === 'weeks' && n >= 1 && n <= 4) return {RepeatKey: String(n)};
+    return {RepeatKey: 'custom', Every: Math.max(1, Math.min(n, u === 'days' ? 365 : 52)), Unit: u};
+  }
+  if(/\bevery other week\b|\bbi-?weekly\b|\bevery two weeks\b/.test(t)) return {RepeatKey: '2'};
+  if(/\bevery week\b|\bweekly\b|\beach week\b/.test(t)) return {RepeatKey: '1'};
+  if(/\bevery day\b|\bdaily\b/.test(t)) return {RepeatKey: 'custom', Every: 1, Unit: 'days'};
+  return null;
+}
+
+// Cleaning day: 0 same day, else days after the drain; null if not understood
+function vjParseCleaning(text){
+  const t = vjNorm(text);
+  if(/same day|no overnight|not overnight|right away/.test(t)) return 0;
+  const words = {one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, next: 1, second: 2, third: 3, fourth: 4, fifth: 5};
+  const m = /\b(\d+|one|two|three|four|five|six|seven|next|second|third|fourth|fifth)\s*(?:st|nd|rd|th)?\s*days?\b/.exec(t) || /\b(next|second|third|fourth|fifth)\s+day\b/.exec(t);
+  if(m){ const n = words[m[1]] || +m[1]; if(n >= 1 && n <= 30) return n; }
+  return null;
+}
+
+// Line items said: "two filter cartridges, one hour of labor and a heater igniter"
+function vjParseLines(text){
+  const nums = {a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10};
+  const prods = (lsGet('productsServices') || []).filter(p => p && p.name);
+  const out = [];
+  String(text || '').split(/,|\band\b|\bplus\b|;/i).map(s => s.trim()).filter(Boolean).forEach(piece=>{
+    let p = vjNorm(piece), qty = 1;
+    const m = /^(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\s+(.*)$/.exec(p);
+    if(m){ qty = nums[m[1]] || parseFloat(m[1]) || 1; p = m[2]; }
+    p = p.replace(/^(hours?|hrs?)\s+(of\s+)?/, 'labor ').replace(/\bof\b/g, ' ').replace(/\s+/g, ' ').trim();
+    if(!p) return;
+    const stem = w => w.replace(/(es|s)$/, '');
+    const pt = p.split(' ').map(stem);
+    let best = null, bestScore = 0;
+    prods.forEach(x=>{
+      const xt = vjNorm(x.name).split(' ').map(stem).filter(w => w.length > 1);
+      const common = pt.filter(w => xt.indexOf(w) !== -1).length;
+      const score = common / Math.max(xt.length, pt.length);
+      if(common && score > bestScore){ best = x; bestScore = score; }
+    });
+    if(best && bestScore >= 0.5) out.push({description: best.name, qty: qty, price: best.price == null ? '' : best.price});
+    else out.push({description: piece.replace(/^(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\s+/i, '').trim(), qty: qty, price: ''});
+  });
+  return out;
+}
+
+// Everything said at once in the bar. Never guesses: what isn't understood stays blank.
+function vjParseSaid(text){
+  const raw = String(text || '').trim();
+  const out = {job: vjParseJob(raw), customers: vjMatchCustomers(raw), day: vjParseDay(raw), tech: '', repeat: null, until: '', title: '', details: '', notes: '', lines: [], cleaning: null};
+  // A technician follows "for", "to", "with" or "technician"
+  const afterFor = [];
+  const re = /\b(?:for|to|with|technician|assigned to|assign to)\s+([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?)/ig; let mm;
+  while((mm = re.exec(raw))) afterFor.push(mm[1]);
+  for(let i = 0; i < afterFor.length && !out.tech; i++){ const t = vjMatchTech(afterFor[i], true); if(t) out.tech = t; }
+  out.repeat = vjParseRepeat(raw);
+  const um = /\b(?:until|through|till|ending)\s+(.*)$/i.exec(raw);
+  if(um) out.until = vjParseDay(um[1]);
+  if(out.job === 'Pool drain') out.cleaning = vjParseCleaning(raw);
+  if(out.job === 'Task' || out.job === 'Work order' || out.job === 'Clean & refill'){
+    // What is left after the job, customer, day and technician: details/notes after their word
+    let rest = raw.replace(/\b(?:create|make|add|schedule|set up|new)\b/ig, ' ').replace(/\b(?:a|an|the)\s+(?:new\s+)?(?:task|work order|clean(?:ing)?\s*(?:and|&|n)\s*re-?fill)\b/ig, ' ');
+    out.customers.forEach(id => {
+      const c = acalCust(id); if(!c) return;
+      const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pr = vjNameParts(c);
+      [vjCustName(c), String(c.name || '').replace(',', ' ')].forEach(n => { if(n.trim()) rest = rest.replace(new RegExp('\\b' + esc(n.trim()).replace(/\s+/g, '\\s+') + '\\b', 'ig'), ' '); });
+      if(pr.sur && pr.given) rest = rest.replace(new RegExp('\\b' + esc(pr.given) + '\\s+' + esc(pr.sur) + '\\b|\\b' + esc(pr.sur) + '\\s+' + esc(pr.given) + '\\b', 'ig'), ' ');
+      else if(pr.sur) rest = rest.replace(new RegExp('\\b' + esc(pr.sur) + '\\b', 'ig'), ' ');
+    });
+    rest = rest.replace(/\b(?:for|to|with)\s+[a-z]+(?:\s+[a-z]+)?\s*(?=,|$|\bdetails?\b|\bnotes?\b)/ig, ' ');
+    rest = rest.replace(/\b(?:on|for)?\s*(?:next\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|today|tomorrow)\b/ig, ' ');
+    rest = rest.replace(/\b(?:every|until|till|through)\b.*?(?=,|\bdetails?\b|\bnotes?\b|$)/ig, ' ');
+    const field = out.job === 'Work order' ? 'notes' : 'details';
+    const split = /\b(?:details?|notes?)\b[:,]?\s*/i.exec(rest);
+    let main = rest, tail = '';
+    if(split){ main = rest.slice(0, split.index); tail = rest.slice(split.index + split[0].length); }
+    main = main.replace(/^[\s,.:-]+|[\s,.:-]+$/g, '').replace(/^(?:(?:for|to|with|on)\s*[,.]?\s*)+/i, '').replace(/^[\s,.:-]+/, '').replace(/^(?:called|to|that says|saying)\s+/i, '').replace(/\s+/g, ' ');
+    // The technician's name left over after "for": drop it
+    vjTechs().forEach(t => { const f = String(t.name || '').split(' ')[0]; if(f) main = main.replace(new RegExp('\\b(?:for|to|with)\\s+' + f + '\\b', 'ig'), ' '); });
+    main = main.replace(/^[\s,.:-]+|[\s,.:-]+$/g, '').replace(/\s+/g, ' ');
+    if(out.job === 'Task') out.title = main ? main.charAt(0).toUpperCase() + main.slice(1) : '';
+    if(out.job === 'Work order') out.lines = main ? vjParseLines(main) : [];
+    out[field] = tail.trim() ? noteMicTidy(tail.trim()) : '';
+    if(out.job === 'Clean & refill' && main && !tail) out.details = noteMicTidy(main);
+  }
+  return out;
+}
+
+function vjOpenSaid(text){
+  const p = vjParseSaid(text);
+  const prev = {Day: p.day, Technician: p.tech, Customers: p.customers, Customer: p.customers[0] || ''};
+  let st = vjInit(p.job || '', prev);
+  vjState.st = st; vjState.said = text; vjState.manual = false; vjState.spoken = null; vjState.lf = null; vjState.fillMsg = '';
+  if(p.job && p.job !== 'Pool drain' && p.job !== 'Filter clean'){
+    if(p.tech) st.techAuto = false;
+    else if(st.Customer) vjAutofill(st.Customer);
+    vjState.spoken = null;
+  }
+  if(p.job === 'Pool drain' && p.cleaning !== null){ st.ovTouched = true; if(p.cleaning === 0) st.Overnight = false; else { st.Overnight = true; st.Days = p.cleaning; } }
+  if(p.repeat && st.RepeatKey !== undefined) Object.assign(st, p.repeat);
+  if(p.until && st.Until !== undefined && st.RepeatKey !== 'none') st.Until = p.until;
+  if(p.title) st.Title = p.title;
+  if(p.details) st.Details = p.details;
+  if(p.notes) st.Notes = p.notes;
+  if(p.lines.length && st.Lines) st.Lines = p.lines;
+  if(!p.job) showToast('Didn’t catch the job — choose it below');
+  vjSummary(null);
+}
+
+// ----- opened from + Job: blank, with the day already set -----
+function vjOpenManual(job, iso){
+  vjStopListening();
+  vjState.st = vjInit(job, {Day: iso});
+  vjState.manual = true; vjState.said = ''; vjState.spoken = null; vjState.lf = null; vjState.fillMsg = '';
+  vjSummary(null);
+}
+
+// ----- making the job -----
+async function vjCreate(o){
+  const st = vjState.st;
+  const btn = o.querySelector('#vcOk');
+  if(btn.dataset.busy) return;
+  btn.dataset.busy = '1'; btn.textContent = 'Creating…';
+  const fail = msg=>{ delete btn.dataset.busy; btn.textContent = 'Create job'; if(msg) showToast(msg); };
+  try{
+    const iso = st.Day;
+    if(st.Job === 'Filter clean' || st.Job === 'Pool drain'){
+      const ids = st.Customers.slice();
+      const tech = st.Technician;
+      const noTech = !tech ? ids.filter(id => !((acalCust(id) || {}).technicianId)) : [];
+      if(noTech.length) return fail((noTech.length === 1 ? vjCustName(acalCust(noTech[0])) + ' has' : 'Some have') + ' no technician of their own. Choose one.');
+      if(tech) giveNameOnlyTech(ids.map(id => acalCust(id)), tech);
+      // The office's latest first, so nothing it just changed is lost
+      const fresh = await acalFetchOffice(true);
+      if(!fresh) return fail('This needs signal — try again when you have some');
+      const ok = st.Job === 'Filter clean'
+        ? await acalAddFilterCleans(iso, ids, tech, !!st.Photo, !!st.Email, undefined)
+        : await acalAddDrains(iso, ids, tech, !!st.Photo, undefined, !!st.Email, st.ovTouched ? {overnight: !!st.Overnight, cleanDays: Number(st.Days) || 1} : null);
+      if(!ok) return fail('That didn’t reach the office — try again when you have signal');
+      vjDone(o, (ids.length === 1 ? vjCustName(acalCust(ids[0])) + '’s ' : ids.length + ' ') + (st.Job === 'Filter clean' ? (ids.length === 1 ? 'filter clean' : 'filter cleans') : (ids.length === 1 ? 'drain' : 'drains')) + ' added to the route for ' + vjDayLabel(iso));
+      return;
+    }
+    if(st.Job === 'Task' || st.Job === 'Clean & refill'){ if(!vjSaveTask(st)) return fail(); }
+    else if(st.Job === 'Work order'){ if(!vjSaveWorkOrder(st)) return fail(); }
+    vjDone(o, (st.Job === 'Work order' ? 'Work order' : st.Job) + ' added to ' + acalTechName(st.Technician) + '’s route for ' + vjDayLabel(iso));
+  }catch(e){
+    weirProblem('vjCreate', e);
+    fail('Could not create it — nothing was changed');
+  }
+}
+
+function vjDone(o, msg){
+  vjStopListening();
+  o.remove();
+  vjState.st = null;
+  try{ acalDraw(); }catch(e){}
+  try{ renderHomeList(); }catch(e){}
+  showToast(msg);
+}
+
+// Dates a task repeats on, the same way the Task form works them out
+function vjTaskDates(date, st){
+  let everyDays = 0;
+  if(st.RepeatKey === 'custom') everyDays = st.Unit === 'days' ? Math.max(1, Math.min(365, st.Every)) : Math.max(1, Math.min(52, st.Every)) * 7;
+  else if(st.RepeatKey && st.RepeatKey !== 'none') everyDays = (parseInt(st.RepeatKey, 10) || 1) * 7;
+  const dates = [date];
+  if(everyDays > 0){
+    const stop = st.Until ? new Date(st.Until + 'T12:00:00').getTime() : null;
+    let d = new Date(date + 'T12:00:00');
+    const horizon = stop || (d.getTime() + 365 * 86400000);
+    for(let i = 0; i < 400; i++){
+      d = new Date(d.getTime() + everyDays * 86400000);
+      if(d.getTime() > horizon) break;
+      dates.push(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10));
+    }
+  }
+  return {dates, everyDays};
+}
+
+function vjSaveTask(st){
+  const isRefill = st.Job === 'Clean & refill';
+  const customerIds = st.Customer && st.Customer !== 'none' ? [String(st.Customer)] : [];
+  const techId = st.Technician;
+  giveNameOnlyTech(customerIds.map(id => acalCust(id)), techId);
+  const {dates, everyDays} = isRefill ? {dates: [st.Day], everyDays: 0} : vjTaskDates(st.Day, st);
+  const list = (lsGet('tasks') || []).slice();
+  const made = [];
+  const series = everyDays > 0 ? 'series_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) : '';
+  dates.forEach(dt=>{
+    const t = {
+      id: isRefill && st.Follows ? 'task_refill_' + st.Follows : awcNewId('task_'),
+      title: isRefill ? 'Clean & refill' : String(st.Title || '').trim(),
+      details: String(st.Details || '').trim(),
+      technicianId: techId, date: dt, customerIds: customerIds,
+      everyWeeks: everyDays && everyDays % 7 === 0 ? everyDays / 7 : 0, everyDays: everyDays,
+      seriesId: series, taskGroupId: '',
+      photoRequired: !!st.Photo, videoRequired: !!st.Video, emailCustomer: !!st.Email,
+      done: false, createdAt: new Date().toISOString()
+    };
+    if(isRefill && st.Follows) t.refillOf = st.Follows;
+    list.push(t); made.push(t.id);
+  });
+  // Queued first, so sync never sends half a task
+  made.forEach(id => queueOfficeWork('task', id, false));
+  if(!lsSet('tasks', list)){ showToast('Could not save — the phone is full'); return false; }
+  try{ if(typeof tasks !== 'undefined') tasks = list; }catch(e){ weirProblem('vjSaveTask', e); }
+  fieldNoteLocalChange();
+  return true;
+}
+
+function vjSaveWorkOrder(st){
+  const customer = acalCust(st.Customer);
+  if(!customer) return false;
+  const validItems = st.Lines.filter(it => it.description && String(it.description).trim())
+    .map(it => ({description: String(it.description).trim(), qty: it.qty, price: it.price}));
+  const techId = st.Technician;
+  giveNameOnlyTech([customer], techId);
+  const dates = appWorkOrderDates(st.Day, st.RepeatKey === 'none' ? 'none' : (st.RepeatKey === 'custom' ? 'custom' : ({'1': 'weekly', '2': 'biweekly', '3': 'triweekly', '4': 'fourweekly'}[st.RepeatKey] || 'none')),
+    st.Every, st.Unit).filter((d, i) => i === 0 || !st.Until || d <= st.Until);
+  const jobs = (lsGet('scheduledWorkOrders') || []).slice();
+  const made = [];
+  const woId = 'wo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  const woNumber = awcNextWorkOrderNumber();
+  lsSet('workOrderCounter', woNumber);
+  dates.forEach(d=>{
+    const job = {
+      id: 'woJob_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      workOrderId: woId, workOrderNumber: woNumber, customerId: customer.id, technicianId: techId, date: d,
+      title: validItems.map(i => i.description).join(', '), lineItems: validItems,
+      notes: String(st.Notes || '').trim(),
+      photoRequired: !!st.Photo, videoRequired: !!st.Video, emailCustomer: !!st.Email, emailPrices: !!st.Prices,
+      status: 'scheduled', madeOnPhone: true
+    };
+    jobs.push(job); made.push(job.id);
+  });
+  if(!lsSet('scheduledWorkOrders', jobs)){ showToast('Could not save — the phone is full'); return false; }
+  made.forEach(id => queueOfficeWork('work_order', id, false));
+  queueSetupSend('workOrderCounter');
+  fieldNoteLocalChange();
+  return true;
+}
+
+// ----- the bar on the calendar page -----
+function vjSyncBar(){
+  const bar = document.getElementById('voiceBar'); if(!bar) return;
+  const card = document.getElementById('appCalCard');
+  const on = !!(card && card.style.display === 'block' && card.offsetParent !== null);
+  bar.style.display = on ? 'block' : 'none';
+  document.body.classList.toggle('has-voice-bar', on);
+  if(!on && bar.classList.contains('listening')) vjStopListening();
+}

@@ -92,7 +92,7 @@ function acalDayWindow(on){
       it.className = 'press-row';
       it.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;';
       it.innerHTML = "<span style=\"font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;width:30px;text-align:center;padding:3px 0;border-radius:6px;background:" + ACAL_TAGS[k][2] + ';color:' + ACAL_TAGS[k][3] + ';">' + ACAL_TAGS[k][0] + '</span>' + label;
-      it.addEventListener('click', ()=>{ acalJobMenu = false; if(kind === 'fc' || kind === 'pd'){ acalDraw(); acalAddFcPd(kind, iso); } else acalNewJob(kind, iso); });
+      it.addEventListener('click', ()=>{ acalJobMenu = false; vjOpenManual({wo: 'Work order', tk: 'Task', fc: 'Filter clean', pd: 'Pool drain'}[k], iso); });
       menu.appendChild(it);
     });
     sheet.appendChild(menu);
@@ -650,9 +650,8 @@ function acalJobWindow(iso){
     it.children[1].textContent = label;
     it.addEventListener('click', ()=>{
       shut();
-      if(k === 'fc' || k === 'pd'){ acalDraw(); acalAddFcPd(k, iso); }
-      else if(k === 'cr') acalNewJob('Task', iso, 'Clean & refill');
-      else acalNewJob(k === 'wo' ? 'Work Order' : 'Task', iso);
+      // The same window as the voice one, blank, with this day filled in (Dec 9)
+      vjOpenManual({wo: 'Work order', tk: 'Task', fc: 'Filter clean', pd: 'Pool drain', cr: 'Clean & refill'}[k], iso);
     });
     box.appendChild(it);
   });
