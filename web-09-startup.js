@@ -3057,7 +3057,7 @@ let techPickFor = null;
 
 
 [['wcPhotoRequired', 'woPhoto'], ['wcVideoRequired', 'woVideo'], ['wcEmailCustomer', 'woEmail'], ['wcEmailPrices', 'woPrices'],
- ['taskPhotoRequired', 'taskPhoto'], ['taskVideoRequired', 'taskVideo']].forEach(([id, key])=>{
+ ['taskPhotoRequired', 'taskPhoto'], ['taskVideoRequired', 'taskVideo'], ['taskEmailCustomer', 'taskEmail']].forEach(([id, key])=>{
   const el = document.getElementById(id);
   if(!el) return;
   el.addEventListener('change', ()=>{
@@ -3110,14 +3110,14 @@ document.getElementById('btnSaveTask').addEventListener('click', ()=>{
     if(t){
       Object.assign(t, {title, details, technicianId: techIds[0], date,
                         customerIds, everyWeeks, everyDays, until, done: false,
-                        photoRequired: document.getElementById('taskPhotoRequired').checked, videoRequired: document.getElementById('taskVideoRequired').checked});
+                        photoRequired: document.getElementById('taskPhotoRequired').checked, videoRequired: document.getElementById('taskVideoRequired').checked, emailCustomer: document.getElementById('taskEmailCustomer').checked});
       if(placeAfter !== undefined) t.placeAfter = placeAfter; else delete t.placeAfter;
       techIds.slice(1).forEach(techId=>{
         tasks.push({
           id: 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2,9),
           title, details, technicianId: techId, date, customerIds,
           everyWeeks: 0, seriesId: '', done: false,
-          photoRequired: document.getElementById('taskPhotoRequired').checked, videoRequired: document.getElementById('taskVideoRequired').checked,
+          photoRequired: document.getElementById('taskPhotoRequired').checked, videoRequired: document.getElementById('taskVideoRequired').checked, emailCustomer: document.getElementById('taskEmailCustomer').checked,
           createdAt: new Date().toISOString()
         });
       });
@@ -3182,7 +3182,7 @@ document.getElementById('btnSaveTask').addEventListener('click', ()=>{
         everyDays,
         seriesId: series,
         taskGroupId,
-        photoRequired: document.getElementById('taskPhotoRequired').checked, videoRequired: document.getElementById('taskVideoRequired').checked,
+        photoRequired: document.getElementById('taskPhotoRequired').checked, videoRequired: document.getElementById('taskVideoRequired').checked, emailCustomer: document.getElementById('taskEmailCustomer').checked,
         done: false,
         createdAt: new Date().toISOString()
       }, placed));

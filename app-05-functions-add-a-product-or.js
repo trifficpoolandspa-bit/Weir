@@ -2643,6 +2643,7 @@ async function acalAddDrains(iso, ids, tech, photo, placeAfter, email, ov){
       const cOv = !!c && c.drainOvernight !== false, cDays = Math.max(1, Math.min(30, Math.round(Number(c && c.drainCleanDays) || 1)));
       if(ov.overnight !== cOv) e.overnight = ov.overnight; else delete e.overnight;
       if(ov.overnight && ov.cleanDays !== cDays) e.cleanDays = ov.cleanDays; else delete e.cleanDays;
+      if(ov.leaveEmpty) e.leaveEmpty = true; else delete e.leaveEmpty;   // drained and left empty: no Clean & refill (Dec 10)
     }
     if(typeof placeAfter === 'string') e.placeAfter = placeAfter; else delete e.placeAfter;   // where in the route (Nov 2)
     e.pushed = e.pushed || {};

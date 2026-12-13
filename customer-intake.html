@@ -1719,7 +1719,7 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
            stacked beside it, Video level with the date box; Saved tasks at the
            far right -->
       <div class="field">
-        <div style="display:grid;grid-template-columns:auto auto minmax(0,1fr);column-gap:28px;align-items:end;">
+        <div style="display:grid;grid-template-columns:auto auto auto minmax(0,1fr);column-gap:20px;align-items:end;">
           <div style="grid-column:1;">
             <label>Scheduled date</label>
             <div style="display:flex;align-items:center;">
@@ -1734,7 +1734,13 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
               <input type="checkbox" id="taskVideoRequired" style="margin:0;"> Video required
             </label>
           </div>
-          <button class="btn btn-primary" id="btnTaskTemplates" style="grid-column:3;justify-self:end;align-self:end;width:auto;">Saved tasks</button>
+          <div class="wc-tick-col" style="grid-column:3;">
+            <!-- Email the customer when it's submitted (Dec 10) -->
+            <label id="taskEmailCustomerWrap" style="display:inline-flex;align-items:center;gap:7px;font-size:13.5px;cursor:pointer;white-space:nowrap;margin:0;">
+              <input type="checkbox" id="taskEmailCustomer" style="margin:0;"> Email customer
+            </label>
+          </div>
+          <button class="btn btn-primary" id="btnTaskTemplates" style="grid-column:4;justify-self:end;align-self:end;width:auto;">Saved tasks</button>
         </div>
       </div>
 

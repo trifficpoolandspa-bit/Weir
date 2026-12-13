@@ -44,6 +44,20 @@ function acalExtraWindow(name, current, onSave){
     input.value = ''; draw(); input.focus();
   };
   overlay.querySelector('[data-add]').addEventListener('click', addOne);
+  // Suggestions from Products & Services as the item is typed (Dec 10); anything else still adds as typed
+  const sug = document.createElement('div'); sug.className = 'xw-sug'; sug.style.display = 'none';
+  input.parentNode.insertAdjacentElement('afterend', sug);
+  input.addEventListener('input', ()=>{
+    const q = input.value.trim().toLowerCase();
+    if(!q){ sug.style.display = 'none'; return; }
+    const CAT = {repairs: 'Repair', products: 'Product', services: 'Service', chemicals: 'Chemical'};
+    const hit = (lsGet('productsServices') || []).filter(p => p && p.name && p.name.toLowerCase().includes(q))
+      .sort((a, b) => (b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name)).slice(0, 5);
+    sug.style.display = hit.length ? 'block' : 'none';
+    const mark = t => { const k = t.toLowerCase().indexOf(q); return k < 0 ? acalEsc(t) : acalEsc(t.slice(0, k)) + '<b>' + acalEsc(t.slice(k, k + q.length)) + '</b>' + acalEsc(t.slice(k + q.length)); };
+    sug.innerHTML = hit.map((p, n) => '<button type="button" data-n="' + n + '"><span>' + mark(p.name) + '</span><small>' + (CAT[p.category] || '') + (p.price ? ' \u00b7 $' + Number(p.price).toFixed(2) : '') + '</small></button>').join('');
+    sug.querySelectorAll('button').forEach((b, n) => b.addEventListener('click', ()=>{ input.value = hit[n].name; addOne(); sug.style.display = 'none'; }));
+  });
   input.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); if(input.value.trim()) addOne(); else overlay.querySelector('[data-done]').click(); } });
   overlay.querySelector('[data-cancel]').addEventListener('click', close);
   overlay.addEventListener('click', e=>{ if(e.target === overlay) close(); });   // outside click closes

@@ -26,7 +26,7 @@ function vjCols(k){ try{ return jobKindColours(k); }catch(e){ return ['#C3DEF3',
 function vjKeys(){
   const st = vjState.st;
   if(st.Job === 'Filter clean') return ['Job', 'Customers', 'Day', 'Technician'];
-  if(st.Job === 'Pool drain'){ const k = ['Job', 'Customers', 'Day', 'Technician']; if(st.Overnight) k.push('Cleaning'); return k; }
+  if(st.Job === 'Pool drain'){ const k = ['Job', 'Customers', 'Day', 'Technician']; if(st.Overnight && !st.LeaveEmpty) k.push('Cleaning'); return k; }
   if(st.Job === 'Clean & refill') return ['Job', 'Customer', 'Day', 'Technician', 'Follows drain'];
   const k = ['Job', 'Customer', 'Day', 'Technician'];
   if(st.Job === 'Task' || st.Job === 'Work order'){ k.push('Repeat'); if(st.RepeatKey !== 'none') k.push('Until'); }
@@ -74,7 +74,7 @@ function vjInit(job, prev){
   const tech = prev.Technician || '';
   if(job === 'Pool drain' || job === 'Filter clean'){
     n.Customers = manyIds; n.Technician = tech; n.Photo = true; n.Email = true;
-    if(job === 'Pool drain'){ n.Overnight = true; n.Days = 1; n.ovTouched = false; }
+    if(job === 'Pool drain'){ n.Overnight = true; n.Days = 1; n.ovTouched = false; n.LeaveEmpty = false; }
   } else {
     n.Customer = oneId || (prev.Customer === 'none' && job === 'Task' ? 'none' : '');
     n.Technician = tech; n.techAuto = !!prev.techAuto;
@@ -82,6 +82,9 @@ function vjInit(job, prev){
     if(job === 'Task') Object.assign(n, {Title: '', Details: '', Photo: false, Video: false, Email: false});
     if(job === 'Clean & refill'){ Object.assign(n, {Follows: '', Details: '', Photo: true, Video: false, Email: true}); delete n.RepeatKey; delete n.Every; delete n.Unit; delete n.Until; }
   }
+  // Ticks are remembered per kind of job, and start unticked (Dec 10)
+  const mem = (lsGet('jobChecks') || {})[job] || {};
+  ['Photo', 'Video', 'Email', 'Prices'].forEach(k => { if(k in n) n[k] = !!mem[k]; });
   if(n.Customers) vjOvSyncOn(n);
   return n;
 }
@@ -125,6 +128,7 @@ function vjBack(k, v){
   if(k === 'Job'){ if(v !== st.Job){ vjState.st = vjInit(v, st); if(vjState.st.Customer && !vjIsGroupJob()) vjAutofill(vjState.st.Customer); } }
   else {
     st[k] = v;
+    if(vjState.rp && ['Technician', 'Customer', 'Customers', 'Day'].indexOf(k) !== -1) vjState.rp.reset();
     if(k === 'Technician') st.techAuto = false;
     if(k === 'Customer'){ st.Follows = ''; vjAutofill(v); }
     if(k === 'Customers'){ vjOvSyncOn(st); }
@@ -139,6 +143,13 @@ function vjBox(html){
   o.className = 'confirm-overlay'; o.id = 'vcOverlay';
   o.innerHTML = '<div class="confirm-box">' + html + '</div>';
   o.addEventListener('click', e=>{ if(e.target === o){ vjStopListening(); o.remove(); } });
+  // Scrolling inside the window never moves the calendar behind it (Dec 10)
+  o.addEventListener('touchmove', e=>{
+    let n = e.target, scrolls = false;
+    while(n && n !== o.parentNode){ if(n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)){ scrolls = true; break; } n = n.parentNode; }
+    if(!scrolls && e.cancelable) e.preventDefault();
+  }, {passive: false});
+  document.body.classList.add('vc-open');
   document.body.appendChild(o);
   return o;
 }
@@ -147,12 +158,13 @@ function vjFoot(){ return '<div class="btn-row" style="display:flex;margin-top:1
 
 function vjChecks(keys){
   const st = vjState.st;
-  const label = {Photo: 'Photo required', Video: 'Video required', Email: 'Email customer', Prices: 'Include prices', Overnight: 'Overnight drain'};
+  const label = {Photo: 'Photo required', Video: 'Video required', Email: 'Email customer', Prices: 'Include prices', Overnight: 'Overnight drain', LeaveEmpty: 'Leave empty'};
   return '<div class="vc-checks vc-grid">' + keys.map(k => '<label class="inline-check"><input type="checkbox" data-c="' + k + '" ' + (st[k] ? 'checked' : '') + '> ' + label[k] + '</label>').join('') + '</div>';
 }
 
 function vjFlow(){
   const st = vjState.st, a = vjCols('pool drain'), b = vjCols('clean refill');
+  if(st.LeaveEmpty) return '<div class="vc-flow vc-flow-same"><span class="vc-same">Drained and left empty \u00b7 no Clean &amp; refill</span></div>';
   if(!st.Overnight) return '<div class="vc-flow vc-flow-same"><span class="vc-same">Drained and finished the same day</span></div>';
   return '<div class="vc-flow"><div class="vc-step"><span class="vc-tag" style="background:' + a[0] + ';color:' + a[1] + '">Drain</span><b>' + acalEsc(vjDayLabel(st.Day) || '—') + '</b></div>'
     + '<span class="vc-arrow" aria-hidden="true"></span><div class="vc-step"><span class="vc-tag" style="background:' + b[0] + ';color:' + b[1] + '">Clean &amp; refill</span><b>' + acalEsc(st.Day ? vjDayLabel(vjAddDays(st.Day, st.Days)) : '—') + '</b></div></div>';
@@ -206,16 +218,18 @@ function vjSummary(listening){
       + '<button type="button" class="vc-val"><span class="vc-k">' + (k === 'Follows drain' ? 'Follows' : k) + '</span><span class="vc-v' + (!vjVal(k) && listening !== k ? ' vc-empty' : '') + '">'
       + (listening === k ? 'Listening…' : acalEsc(vjVal(k) || 'Choose…')) + '</span><span class="vc-chev">›</span></button>'
       + '<button type="button" class="vc-mic" title="Say it" aria-label="Say ' + k + '">' + VJ_MIC + '</button></div>').join('') + '</div>'
-    + (vjState.fillMsg ? '<p class="vc-line vc-fill">' + acalEsc(vjState.fillMsg) + '</p>' : '');
+    + '';
   if(st.Job === 'Filter clean') body += vjChecks(['Photo', 'Email']) + '<p class="vc-line vc-note">For customers on their own, not in a group.</p>';
-  if(st.Job === 'Pool drain') body += vjFlow() + vjChecks(['Photo', 'Email', 'Overnight'])
-    + '<p class="vc-line vc-note">Every body of water each customer has is drained.' + (st.Overnight ? ' Moving or removing the drain moves or removes its Clean &amp; refill too.' : '') + '</p>';
+  if(st.Job === 'Pool drain') body += vjFlow() + vjChecks(['Photo', 'Email', 'Overnight', 'LeaveEmpty'])
+    + '<p class="vc-line vc-note">Every body of water each customer has is drained.' + (st.Overnight && !st.LeaveEmpty ? ' Moving or removing the drain moves or removes its Clean &amp; refill too.' : '') + '</p>';
   if(st.Job === 'Clean & refill') body += vjFollowStrip() + vjTextField('Details (optional)', 'Details', {area: true, rows: 3, ph: 'Anything the technician needs to know'}) + vjChecks(['Photo', 'Video', 'Email']);
   if(st.Job === 'Work order') body += vjWoFields();
   if(st.Job === 'Task') body += vjTextField('Task', 'Title', {ph: 'e.g. Check the heater plate'}) + vjTextField('Details (optional)', 'Details', {area: true, rows: 4, ph: 'Anything the technician needs to know'}) + vjChecks(['Photo', 'Video', 'Email']);
+  body += vjRouteHost();
   body += '<div class="btn-row" style="display:flex;"><button class="btn btn-ghost" type="button" id="vcCancel">Cancel</button><button class="btn btn-primary' + (vjReady() ? '' : ' vc-off') + '" type="button" id="vcOk">Create job</button></div>';
   const o = vjBox(body);
   vjWire(o);
+  vjRouteDraw();
 }
 
 function vjWire(o){
@@ -225,7 +239,9 @@ function vjWire(o){
   o.querySelector('#vcOk').onclick = ()=>{ if(!vjReady()){ vjWhyNot(); return; } vjCreate(o); };
   o.querySelectorAll('.vc-checks input').forEach(c => c.onchange = ()=>{
     st[c.dataset.c] = c.checked;
-    if(c.dataset.c === 'Overnight'){ st.ovTouched = true; vjSummary(null); }
+    if(['Photo', 'Video', 'Email', 'Prices'].indexOf(c.dataset.c) !== -1){ const all = lsGet('jobChecks') || {}; all[st.Job] = Object.assign(all[st.Job] || {}, {[c.dataset.c]: c.checked}); lsSet('jobChecks', all); }
+    if(c.dataset.c === 'Overnight'){ st.ovTouched = true; if(st.Overnight) st.LeaveEmpty = false; vjSummary(null); }
+    if(c.dataset.c === 'LeaveEmpty'){ st.ovTouched = true; if(st.LeaveEmpty) st.Overnight = false; else vjOvSyncOn(Object.assign(st, {ovTouched: false}), true); st.ovTouched = true; vjSummary(null); }
   });
   const nt = o.querySelector('#vcNotes'); if(nt) nt.oninput = ()=>{ st.Notes = nt.value; };
   const ti = o.querySelector('#vcTitle'); if(ti) ti.oninput = ()=>{ st.Title = ti.value; refreshOk(); };
@@ -324,9 +340,11 @@ function vjPickCleaning(){
   const st = vjState.st;
   const opts = [[0, 'Same day', 'Drained and finished the same day']].concat([1, 2, 3, 4, 5, 6, 7].map(n => [n, vjOrd(n), st.Day ? vjDayLabel(vjAddDays(st.Day, n)) : '']));
   if(st.Overnight && st.Days > 7) opts.push([st.Days, vjOrd(st.Days), st.Day ? vjDayLabel(vjAddDays(st.Day, st.Days)) : '']);
-  const o = vjBox(vjHead('Cleaning') + '<div class="vc-list vc-scroll">' + opts.map(x => '<button type="button" data-n="' + x[0] + '" class="' + ((st.Overnight ? st.Days : 0) === x[0] ? 'on' : '') + '">' + x[1] + '<small>' + acalEsc(x[2]) + '</small></button>').join('') + '</div>' + vjFoot());
+  const o = vjBox(vjHead('Cleaning') + '<div class="vc-list vc-scroll">' + opts.map(x => '<button type="button" data-n="' + x[0] + '" class="' + ((st.Overnight ? st.Days : 0) === x[0] ? 'on' : '') + '">' + x[1] + '<small>' + acalEsc(x[2]) + '</small></button>').join('')
+    + '<button type="button" data-pick="1" class="' + (st.Overnight && st.Days > 7 ? 'on' : '') + '">Pick a day\u2026<small>Choose it on the calendar, up to 30 days after</small></button></div>' + vjFoot());
+  const pk = o.querySelector('[data-pick]'); if(pk) pk.onclick = ()=> vjPickDay('Cleaning');
   o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
-  o.querySelectorAll('.vc-list button').forEach(b => b.onclick = ()=>{
+  o.querySelectorAll('.vc-list button[data-n]').forEach(b => b.onclick = ()=>{
     const n = +b.dataset.n; st.ovTouched = true;
     if(n === 0) st.Overnight = false; else { st.Overnight = true; st.Days = n; }
     vjState.spoken = null; vjSummary(null);
@@ -351,28 +369,31 @@ function vjPickFollow(){
 
 function vjPickDay(k){
   const st = vjState.st;
-  const start = st[k] || st.Day || todayDateStr();
+  const start = k === 'Cleaning' ? vjAddDays(st.Day || todayDateStr(), st.Days || 1) : (st[k] || st.Day || todayDateStr());
   let ym = start.slice(0, 7);
   const o = vjBox('');
   const draw = ()=>{
     const [y, m] = ym.split('-').map(Number);
     const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
-    const today = todayDateStr(), min = k === 'Until' ? (st.Day || today) : today;
+    const today = todayDateStr(), min = k === 'Cleaning' ? vjAddDays(st.Day, 1) : (k === 'Until' ? (st.Day || today) : today), max = k === 'Cleaning' ? vjAddDays(st.Day, 30) : '9999-12-31';
     let g = '<div class="vc-cal"><div class="vc-cal-nav"><button type="button" id="vcPrev" aria-label="Earlier month">‹</button><div class="vc-cal-h">'
       + new Date(y, m - 1, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'}) + '</div><button type="button" id="vcNext" aria-label="Later month">›</button></div><div class="vc-cal-g">'
       + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => '<b>' + x + '</b>').join('');
     for(let i = 0; i < first; i++) g += '<i></i>';
     for(let d = 1; d <= days; d++){
       const iso = ym + '-' + String(d).padStart(2, '0');
-      g += '<button type="button" data-d="' + iso + '" ' + (iso < min ? 'disabled style="opacity:.35;"' : '') + ' class="' + (iso === st[k] ? 'on' : '') + (iso === today ? ' today' : '') + '">' + d + '</button>';
+      g += '<button type="button" data-d="' + iso + '" ' + (iso < min || iso > max ? 'disabled style="opacity:.35;"' : '') + ' class="' + (iso === (k === 'Cleaning' ? vjAddDays(st.Day, st.Days) : st[k]) ? 'on' : '') + (iso === today ? ' today' : '') + '">' + d + '</button>';
     }
     g += '</div></div>';
-    o.querySelector('.confirm-box').innerHTML = vjHead(k === 'Until' ? 'Repeat until' : 'Choose a day')
+    o.querySelector('.confirm-box').innerHTML = vjHead(k === 'Until' ? 'Repeat until' : (k === 'Cleaning' ? 'Cleaning day' : 'Choose a day'))
       + (k === 'Until' ? '<div class="vc-list" style="margin:0 0 10px;"><button type="button" data-none="1" class="' + (!st.Until ? 'on' : '') + '">No end date<small>Keep going for a year</small></button></div>' : '') + g + vjFoot();
     o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
     o.querySelector('#vcPrev').onclick = ()=>{ ym = vjIso(new Date(y, m - 2, 1)).slice(0, 7); draw(); };
     o.querySelector('#vcNext').onclick = ()=>{ ym = vjIso(new Date(y, m, 1)).slice(0, 7); draw(); };
-    o.querySelectorAll('.vc-cal-g button').forEach(b => b.onclick = ()=> vjBack(k, b.dataset.d));
+    o.querySelectorAll('.vc-cal-g button').forEach(b => b.onclick = ()=>{
+      if(k === 'Cleaning'){ st.Days = Math.round((new Date(b.dataset.d + 'T12:00:00') - new Date(st.Day + 'T12:00:00')) / 86400000); st.Overnight = true; st.LeaveEmpty = false; st.ovTouched = true; vjState.spoken = null; vjSummary(null); }
+      else vjBack(k, b.dataset.d);
+    });
     const none = o.querySelector('[data-none]'); if(none) none.onclick = ()=> vjBack('Until', '');
   };
   draw();
@@ -395,13 +416,19 @@ function vjCustomRepeat(){
 function vjProductPicker(i){
   const st = vjState.st;
   vjStopListening();
-  const o = vjBox(vjHead('Choose a product or service') + '<input type="text" id="vcSearch" class="vc-search" placeholder="Search products and services" autocomplete="off"><div class="vc-list vc-scroll" id="vcCl"></div>' + vjFoot());
-  o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
+  const TABS = [['repairs', 'Repairs'], ['products', 'Products'], ['services', 'Services'], ['chemicals', 'Chemicals']];
+  let tab = vjState.tab || 'repairs';
   const all = (lsGet('productsServices') || []).filter(p => p && p.name);
+  const o = vjBox(vjHead('Add a line item') + '<div class="vc-tabs" id="vcTabs"></div><input type="text" id="vcSearch" class="vc-search" placeholder="Search" autocomplete="off"><div class="vc-list vc-scroll" id="vcCl"></div>' + vjFoot());
+  o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
   const draw = ()=>{
     const q = o.querySelector('#vcSearch').value.trim().toLowerCase();
-    const list = all.filter(p => String(p.name).toLowerCase().includes(q)).slice(0, 60);
-    o.querySelector('#vcCl').innerHTML = list.map((p, n) => '<button type="button" data-n="' + all.indexOf(p) + '">' + acalEsc(p.name) + '<small>' + (p.price === '' || p.price == null ? 'No price' : vjMoney(p.price)) + '</small></button>').join('') || '<p class="vc-line" style="text-align:center;margin:10px 0;">No match</p>';
+    o.querySelector('#vcTabs').innerHTML = TABS.map(t => '<button type="button" data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '<small>' + all.filter(p => p.category === t[0]).length + '</small></button>').join('');
+    o.querySelectorAll('#vcTabs button').forEach(b => b.onclick = ()=>{ tab = vjState.tab = b.dataset.t; draw(); });
+    // Searching looks in every tab; otherwise just the one showing
+    const list = all.filter(p => (q ? true : p.category === tab) && String(p.name).toLowerCase().includes(q)).slice(0, 80);
+    o.querySelector('#vcCl').innerHTML = list.map(p => '<button type="button" data-n="' + all.indexOf(p) + '">' + acalEsc(p.name) + '<small>' + (q && p.category ? (TABS.find(t => t[0] === p.category) || [0, ''])[1] + ' \u00b7 ' : '') + (p.price === '' || p.price == null ? 'No price' : vjMoney(p.price)) + '</small></button>').join('')
+      || '<p class="vc-line" style="text-align:center;margin:10px 0;">' + (q ? 'No match' : 'Nothing in ' + TABS.find(t => t[0] === tab)[1] + ' yet') + '</p>';
     o.querySelectorAll('#vcCl button').forEach(b => b.onclick = ()=>{
       const p = all[+b.dataset.n];
       if(i < 0) st.Lines.push({description: p.name, qty: 1, price: p.price == null ? '' : p.price});
@@ -500,7 +527,7 @@ function vjApplySpoken(k, text){
     else ok = false;
   }
   else if(k === 'Repeat'){ const r = vjParseRepeat(text); if(r){ Object.assign(st, r); vjState.spoken = 'Repeat'; } else ok = false; }
-  else if(k === 'Cleaning'){ const n = vjParseCleaning(text); if(n !== null){ st.ovTouched = true; if(n === 0) st.Overnight = false; else { st.Overnight = true; st.Days = n; } vjState.spoken = 'Cleaning'; } else ok = false; }
+  else if(k === 'Cleaning'){ const dd = /\bday\b|\bdays\b/i.test(text) ? null : vjParseDay(text); const n = dd && st.Day && dd > st.Day ? Math.min(30, Math.round((new Date(dd + 'T12:00:00') - new Date(st.Day + 'T12:00:00')) / 86400000)) : vjParseCleaning(text); if(n !== null){ st.ovTouched = true; if(n === 0) st.Overnight = false; else { st.Overnight = true; st.Days = n; } vjState.spoken = 'Cleaning'; } else ok = false; }
   else if(k === 'Follows drain'){
     if(/none|own|no drain|nothing/i.test(text)){ st.Follows = ''; vjState.spoken = 'Follows drain'; }
     else { const d = vjParseDay(text); const e = d && vjDrainsFor(st.Customer).find(x => x.date === d); if(e){ st.Follows = e.id; if(!st.Details) st.Details = 'Second day of the overnight drain on ' + vjDayLabel(e.date) + '.'; vjState.spoken = 'Follows drain'; } else ok = false; }
@@ -670,7 +697,7 @@ function vjParseSaid(text){
   out.repeat = vjParseRepeat(raw);
   const um = /\b(?:until|through|till|ending)\s+(.*)$/i.exec(raw);
   if(um) out.until = vjParseDay(um[1]);
-  if(out.job === 'Pool drain') out.cleaning = vjParseCleaning(raw);
+  if(out.job === 'Pool drain'){ out.cleaning = vjParseCleaning(raw); out.leaveEmpty = /\b(leave|leaving|left)\s+(it\s+|the pool\s+)?empty\b/i.test(raw); }
   if(out.job === 'Task' || out.job === 'Work order' || out.job === 'Clean & refill'){
     // What is left after the job, customer, day and technician: details/notes after their word
     let rest = raw.replace(/\b(?:create|make|add|schedule|set up|new)\b/ig, ' ').replace(/\b(?:a|an|the)\s+(?:new\s+)?(?:task|work order|clean(?:ing)?\s*(?:and|&|n)\s*re-?fill)\b/ig, ' ');
@@ -705,13 +732,14 @@ function vjOpenSaid(text){
   const p = vjParseSaid(text);
   const prev = {Day: p.day, Technician: p.tech, Customers: p.customers, Customer: p.customers[0] || ''};
   let st = vjInit(p.job || '', prev);
-  vjState.st = st; vjState.said = text; vjState.manual = false; vjState.spoken = null; vjState.lf = null; vjState.fillMsg = '';
+  vjState.rp = null; vjState.st = st; vjState.said = text; vjState.manual = false; vjState.spoken = null; vjState.lf = null; vjState.fillMsg = '';
   if(p.job && p.job !== 'Pool drain' && p.job !== 'Filter clean'){
     if(p.tech) st.techAuto = false;
     else if(st.Customer) vjAutofill(st.Customer);
     vjState.spoken = null;
   }
-  if(p.job === 'Pool drain' && p.cleaning !== null){ st.ovTouched = true; if(p.cleaning === 0) st.Overnight = false; else { st.Overnight = true; st.Days = p.cleaning; } }
+  if(p.job === 'Pool drain' && p.leaveEmpty){ st.ovTouched = true; st.LeaveEmpty = true; st.Overnight = false; }
+  else if(p.job === 'Pool drain' && p.cleaning !== null){ st.ovTouched = true; if(p.cleaning === 0) st.Overnight = false; else { st.Overnight = true; st.Days = p.cleaning; } }
   if(p.repeat && st.RepeatKey !== undefined) Object.assign(st, p.repeat);
   if(p.until && st.Until !== undefined && st.RepeatKey !== 'none') st.Until = p.until;
   if(p.title) st.Title = p.title;
@@ -726,7 +754,7 @@ function vjOpenSaid(text){
 function vjOpenManual(job, iso){
   vjStopListening();
   vjState.st = vjInit(job, {Day: iso});
-  vjState.manual = true; vjState.said = ''; vjState.spoken = null; vjState.lf = null; vjState.fillMsg = '';
+  vjState.rp = null; vjState.manual = true; vjState.said = ''; vjState.spoken = null; vjState.lf = null; vjState.fillMsg = '';
   vjSummary(null);
 }
 
@@ -742,6 +770,7 @@ async function vjCreate(o){
     if(st.Job === 'Filter clean' || st.Job === 'Pool drain'){
       const ids = st.Customers.slice();
       const tech = st.Technician;
+      const place = vjState.rp ? vjState.rp.value() : undefined;   // only for one customer, and only if chosen
       const noTech = !tech ? ids.filter(id => !((acalCust(id) || {}).technicianId)) : [];
       if(noTech.length) return fail((noTech.length === 1 ? vjCustName(acalCust(noTech[0])) + ' has' : 'Some have') + ' no technician of their own. Choose one.');
       if(tech) giveNameOnlyTech(ids.map(id => acalCust(id)), tech);
@@ -749,8 +778,8 @@ async function vjCreate(o){
       const fresh = await acalFetchOffice(true);
       if(!fresh) return fail('This needs signal — try again when you have some');
       const ok = st.Job === 'Filter clean'
-        ? await acalAddFilterCleans(iso, ids, tech, !!st.Photo, !!st.Email, undefined)
-        : await acalAddDrains(iso, ids, tech, !!st.Photo, undefined, !!st.Email, st.ovTouched ? {overnight: !!st.Overnight, cleanDays: Number(st.Days) || 1} : null);
+        ? await acalAddFilterCleans(iso, ids, tech, !!st.Photo, !!st.Email, place)
+        : await acalAddDrains(iso, ids, tech, !!st.Photo, place, !!st.Email, st.ovTouched || st.LeaveEmpty ? {overnight: !!st.Overnight && !st.LeaveEmpty, cleanDays: Number(st.Days) || 1, leaveEmpty: !!st.LeaveEmpty} : null);
       if(!ok) return fail('That didn’t reach the office — try again when you have signal');
       vjDone(o, (ids.length === 1 ? vjCustName(acalCust(ids[0])) + '’s ' : ids.length + ' ') + (st.Job === 'Filter clean' ? (ids.length === 1 ? 'filter clean' : 'filter cleans') : (ids.length === 1 ? 'drain' : 'drains')) + ' added to the route for ' + vjDayLabel(iso));
       return;
@@ -797,6 +826,7 @@ function vjSaveTask(st){
   const customerIds = st.Customer && st.Customer !== 'none' ? [String(st.Customer)] : [];
   const techId = st.Technician;
   giveNameOnlyTech(customerIds.map(id => acalCust(id)), techId);
+  const place = vjState.rp ? vjState.rp.value() : undefined;
   const {dates, everyDays} = isRefill ? {dates: [st.Day], everyDays: 0} : vjTaskDates(st.Day, st);
   const list = (lsGet('tasks') || []).slice();
   const made = [];
@@ -813,6 +843,7 @@ function vjSaveTask(st){
       done: false, createdAt: new Date().toISOString()
     };
     if(isRefill && st.Follows) t.refillOf = st.Follows;
+    if(place !== undefined) t.placeAfter = place;
     list.push(t); made.push(t.id);
   });
   // Queued first, so sync never sends half a task
@@ -832,6 +863,7 @@ function vjSaveWorkOrder(st){
   giveNameOnlyTech([customer], techId);
   const dates = appWorkOrderDates(st.Day, st.RepeatKey === 'none' ? 'none' : (st.RepeatKey === 'custom' ? 'custom' : ({'1': 'weekly', '2': 'biweekly', '3': 'triweekly', '4': 'fourweekly'}[st.RepeatKey] || 'none')),
     st.Every, st.Unit).filter((d, i) => i === 0 || !st.Until || d <= st.Until);
+  const place = vjState.rp ? vjState.rp.value() : undefined;
   const jobs = (lsGet('scheduledWorkOrders') || []).slice();
   const made = [];
   const woId = 'wo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -846,6 +878,7 @@ function vjSaveWorkOrder(st){
       photoRequired: !!st.Photo, videoRequired: !!st.Video, emailCustomer: !!st.Email, emailPrices: !!st.Prices,
       status: 'scheduled', madeOnPhone: true
     };
+    if(place !== undefined) job.placeAfter = place;
     jobs.push(job); made.push(job.id);
   });
   if(!lsSet('scheduledWorkOrders', jobs)){ showToast('Could not save — the phone is full'); return false; }
@@ -862,5 +895,35 @@ function vjSyncBar(){
   const on = !!(card && card.style.display === 'block' && card.offsetParent !== null);
   bar.style.display = on ? 'block' : 'none';
   document.body.classList.toggle('has-voice-bar', on);
+  document.body.classList.toggle('vc-open', !!document.getElementById('vcOverlay'));
   if(!on && bar.classList.contains('listening')) vjStopListening();
+}
+
+// ----- where in the route (single customer) -----
+function vjRouteTech(){
+  const st = vjState.st;
+  if(st.Technician) return st.Technician;
+  const one = st.Customers && st.Customers.length === 1 ? acalCust(st.Customers[0]) : null;
+  return one && one.technicianId ? String(one.technicianId) : '';
+}
+function vjRouteCustIds(){
+  const st = vjState.st;
+  if(st.Customers) return st.Customers.slice();
+  return st.Customer && st.Customer !== 'none' ? [st.Customer] : [];
+}
+function vjRouteHost(){
+  const st = vjState.st;
+  if(!st.Job || !st.Day || !vjRouteTech() || vjRouteCustIds().length > 1) return '';
+  return '<div id="vcRoutePlace" class="vc-route" style="margin:2px 0 12px;"></div>';
+}
+function vjRouteDraw(){
+  const st = vjState.st;
+  const host = document.getElementById('vcRoutePlace');
+  if(!host) return;
+  const icon = {'Work order': '🛠', 'Task': '📋', 'Clean & refill': '💧', 'Pool drain': '💧', 'Filter clean': '🧽'}[st.Job] || '';
+  if(!vjState.rp) vjState.rp = makeRoutePlace({host: 'vcRoutePlace', active: ()=> !!document.getElementById('vcRoutePlace'),
+    date: ()=> vjState.st.Day, techIds: ()=> vjRouteTech() ? [vjRouteTech()] : [], customerIds: vjRouteCustIds,
+    label: ()=> icon + ' ' + vjState.st.Job + (vjRouteCustIds().length === 1 ? ' · ' + vjCustName(acalCust(vjRouteCustIds()[0])) : ''),
+    stopsFor: (t, i) => appRouteStopsFor(t, i, null), techName: id => acalTechName(id), nameOf: c => c.name || ''});
+  vjState.rp.refresh();
 }

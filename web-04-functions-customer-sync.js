@@ -2172,14 +2172,14 @@ function renderTaskForm(){
 function wcTicks(){
   const t = lsGet('workCenterTicks') || {};
   return {woPhoto: t.woPhoto !== false, woVideo: !!t.woVideo, woEmail: t.woEmail !== false, woPrices: t.woPrices !== false,
-          taskPhoto: !!t.taskPhoto, taskVideo: !!t.taskVideo};
+          taskPhoto: !!t.taskPhoto, taskVideo: !!t.taskVideo, taskEmail: !!t.taskEmail};
 }
 
 function applyWcTicks(which){
   const t = wcTicks();
   const set = (id, v)=>{ const el = document.getElementById(id); if(el) el.checked = v; };
   if(which !== 'task'){ set('wcPhotoRequired', t.woPhoto); set('wcVideoRequired', t.woVideo); set('wcEmailCustomer', t.woEmail); set('wcEmailPrices', t.woPrices); }
-  if(which !== 'wo'){ set('taskPhotoRequired', t.taskPhoto); set('taskVideoRequired', t.taskVideo); }
+  if(which !== 'wo'){ set('taskPhotoRequired', t.taskPhoto); set('taskVideoRequired', t.taskVideo); set('taskEmailCustomer', t.taskEmail); }
 }
 
 function clearTaskForm(){
@@ -2265,6 +2265,7 @@ function renderTaskList(){
       document.getElementById('taskDate').value = t.date || '';
       document.getElementById('taskPhotoRequired').checked = !!t.photoRequired;
       document.getElementById('taskVideoRequired').checked = !!t.videoRequired;
+      document.getElementById('taskEmailCustomer').checked = t.emailCustomer === true;
       taskPicked.clear();
       (t.customerIds || (t.customerId ? [t.customerId] : [])).forEach(id => taskPicked.add(id));
       renderTaskChips();

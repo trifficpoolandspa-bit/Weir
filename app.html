@@ -633,6 +633,18 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
 input:not([type=date]):not([type=month]):not([type=time]):not([type=week]):not([type=datetime-local]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([readonly]),
 textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-color:auto;}
 /* Jobs on the calendar (Dec 9) */
+.vc-tabs{display:flex;gap:4px;margin:0 0 10px;border-bottom:1px solid var(--line);}
+.vc-tabs button{flex:1 1 0;min-width:0;padding:9px 2px 8px;border:0;background:transparent;font:inherit;font-size:13px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px;cursor:pointer;}
+.vc-tabs button.on{color:var(--teal-deep);border-bottom-color:var(--teal-deep);}
+.vc-tabs button small{display:block;font-size:10px;font-weight:500;color:var(--muted);margin-top:1px;}
+.xw-sug{border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:6px;overflow:hidden;}
+.xw-sug button{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;text-align:left;padding:9px 12px;border:0;border-bottom:1px solid var(--line);background:#fff;font:inherit;font-size:13.5px;font-weight:600;color:var(--ink);cursor:pointer;}
+.xw-sug button:last-child{border-bottom:0;}
+.xw-sug button small{font-size:11.5px;font-weight:500;color:var(--muted);white-space:nowrap;}
+.xw-sug b{color:var(--teal-deep);}
+#vcOverlay{overscroll-behavior:contain;}
+#vcOverlay .confirm-box,#vcOverlay .vc-scroll{overscroll-behavior:contain;}
+body.vc-open{overflow:hidden;}
 
   .voice-bar{position:fixed;bottom:var(--bottombar-height,60px);left:0;right:0;z-index:40;max-width:720px;margin:0 auto;
     background:#fff;border-top:1px solid var(--line);border-radius:14px 14px 0 0;padding:10px 14px 14px;
@@ -702,7 +714,9 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
   .vc-lmic.vc-live{background:#0B6FA4;color:#fff;animation:vbPulse 1.2s ease-in-out infinite;}
   .vc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 12px;}
   .vc-grid .inline-check{white-space:nowrap;min-width:0;}
-  #vcOverlay .confirm-box{max-width:400px;max-height:calc(100vh - 40px);overflow-y:auto;text-align:left;}
+  #vcOverlay .confirm-box{max-width:400px;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);overflow-y:auto;text-align:left;}
+  /* Create job / Cancel / Back stay fixed at the bottom; the rest scrolls (Dec 10) */
+  #vcOverlay .confirm-box > .btn-row{position:sticky;bottom:-20px;z-index:5;background:#fff;margin:14px -20px -20px !important;padding:12px 20px 20px;border-top:1px solid var(--line);}
   .vc-total{display:flex;justify-content:space-between;align-items:center;margin:4px 0 14px;}
   .vc-total span:first-child{font-size:13px;font-weight:600;color:var(--muted);}
   .vc-total span:last-child{font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:700;color:var(--ink);}
@@ -747,6 +761,17 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
 .vc-cal-g i{display:block;}
 .vc-cal-g button:disabled{cursor:default;}
 
+
+/* Job window lines, tinted cards with a red Choose... (Dec 10) */
+#vcOverlay .vc-rows{border:0;border-radius:12px;background:transparent;overflow:visible;}
+#vcOverlay .vc-row{border:1.5px solid var(--teal-mid);border-radius:12px;margin-bottom:8px;overflow:hidden;background:var(--teal-pale);box-shadow:0 1px 0 rgba(15,76,74,.12);}
+#vcOverlay .vc-row:first-child{border-top:1.5px solid var(--teal-mid);}
+#vcOverlay .vc-row .vc-val{padding:13px 8px 13px 14px;font-size:15px;}
+#vcOverlay .vc-row .vc-k{color:var(--teal-deep);font-weight:700;flex:0 0 92px;}
+#vcOverlay .vc-row .vc-v{font-size:16px;font-weight:800;}
+#vcOverlay .vc-row .vc-v.vc-empty{color:var(--rust);font-weight:800;}
+#vcOverlay .vc-row .vc-chev{color:var(--teal-deep);}
+body.left-handed #vcOverlay .vc-row .vc-val{padding:13px 14px 13px 8px;}
 </style>
 </head>
 <body>
@@ -1426,6 +1451,10 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
         <button class="btn btn-ghost" id="btnSyncNow" style="width:auto;margin-left:auto;flex:0 0 auto;">Sync now</button>
       </div>
       <p id="fieldSyncStatus" style="font-size:12.5px;color:var(--muted);margin:10px 0 0;">Checking&hellip;</p>
+      <div id="oneTimeRouteFix" style="margin:12px 0 0;padding-top:10px;border-top:1px solid var(--line);">
+        <button class="btn btn-ghost" id="btnSendRouteOrder" style="width:auto;">Send this phone's route order to the office</button>
+        <p style="font-size:11.5px;color:var(--muted);margin:6px 0 0;">One time only: fixes a scrambled route order on the website.</p>
+      </div>
       <p style="font-size:11.5px;color:var(--muted);margin:8px 0 0;">Everything is saved on this phone first and works with no signal. It goes to the office whenever there is a connection.</p>
     </div>
       <!-- Colour-blind mode (Nov 1): this phone only -->

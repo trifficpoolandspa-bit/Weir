@@ -1494,7 +1494,7 @@ function captureWcDraft(type){
       title: document.getElementById('taskTitle').value,
       details: document.getElementById('taskDetails').value,
       date: document.getElementById('taskDate').value,
-      photoRequired: document.getElementById('taskPhotoRequired').checked, videoRequired: document.getElementById('taskVideoRequired').checked,
+      photoRequired: document.getElementById('taskPhotoRequired').checked, videoRequired: document.getElementById('taskVideoRequired').checked, emailCustomer: document.getElementById('taskEmailCustomer').checked,
       repeat: document.getElementById('taskRepeat').value,
       until: document.getElementById('taskRepeatUntil').value,
       search: document.getElementById('taskCustomerSearch').value,
@@ -1547,6 +1547,7 @@ function restoreWcDraft(type){
     document.getElementById('taskDate').value = st.date;
     document.getElementById('taskPhotoRequired').checked = !!st.photoRequired;
     document.getElementById('taskVideoRequired').checked = !!st.videoRequired;
+    document.getElementById('taskEmailCustomer').checked = !!st.emailCustomer;
     document.getElementById('taskRepeat').value = st.repeat;
     document.getElementById('taskRepeatUntil').value = st.until;
     document.getElementById('taskCustomerSearch').value = st.search;

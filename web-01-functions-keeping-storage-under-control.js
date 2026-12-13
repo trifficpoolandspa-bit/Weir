@@ -251,15 +251,17 @@ function getOrderedCustomersForDay(day, routeKey){
   const dayRouteCustomers = customers.filter(c => customerServicedOn(c, day) && c.active !== false && routeKeyFor(c) === routeKey);
   const dayIds = dayRouteCustomers.map(c => c.id);
   const dayOrders = dayOrdersFor(day);
-  let order = (dayOrders[routeKey] || []).filter(id => dayIds.includes(id));
-  dayIds.forEach(id=>{
-    if(!order.includes(id)) order.push(id);
-  });
-  if(order.length !== (dayOrders[routeKey] || []).length || order.some((id,i) => (dayOrders[routeKey]||[])[i] !== id)){
-    dayOrders[routeKey] = order;
+  // Dec 12: the saved order is only ever added to here, never trimmed. A
+  // customer who isn't on the list for a moment (not loaded yet, off this week,
+  // another technician) keeps their place for when they come back; before, the
+  // trimmed list was saved, so everyone was put back at the end in no order.
+  const stored = Array.isArray(dayOrders[routeKey]) ? dayOrders[routeKey] : [];
+  const added = dayIds.filter(id => !stored.includes(id));
+  if(added.length || !Array.isArray(dayOrders[routeKey])){
+    dayOrders[routeKey] = stored.concat(added);
     saveRouteOrders();
   }
-  return order.map(id => dayRouteCustomers.find(c => c.id === id)).filter(Boolean);
+  return dayOrders[routeKey].filter(id => dayIds.includes(id)).map(id => dayRouteCustomers.find(c => c.id === id)).filter(Boolean);
 }
 
 // placeBelow: drop landed on the lower half of the target row
@@ -283,16 +285,17 @@ function reorderCustomer(day, routeKey, draggedId, targetId, placeBelow){
   renderRouteMapPins();
 }
 
-// Move one position up or down — precise, no dragging needed
+// Move one position up or down — precise, no dragging needed. One place among
+// the stops that show, however many hidden ones sit between them in the list.
 function nudgeRouteCustomer(day, routeKey, customerId, delta){
+  const shown = getOrderedCustomersForDay(day, routeKey).map(c => c.id);
+  const i = shown.indexOf(customerId);
+  const neighbour = shown[i + delta];
+  if(i === -1 || neighbour === undefined) return;
   const dayOrders = dayOrdersFor(day);
   const order = dayOrders[routeKey] || [];
-  const i = order.indexOf(customerId);
-  if(i === -1) return;
-  const j = i + delta;
-  if(j < 0 || j >= order.length) return;
-  order.splice(i, 1);
-  order.splice(j, 0, customerId);
+  order.splice(order.indexOf(customerId), 1);
+  order.splice(order.indexOf(neighbour) + (delta > 0 ? 1 : 0), 0, customerId);
   dayOrders[routeKey] = order;
   saveRouteOrders(day);
   renderRouteOrderList();
@@ -4802,6 +4805,7 @@ function openTaskForEditing(t){
   document.getElementById('taskDate').value = t.date || '';
   document.getElementById('taskPhotoRequired').checked = !!t.photoRequired;
   document.getElementById('taskVideoRequired').checked = !!t.videoRequired;
+  document.getElementById('taskEmailCustomer').checked = t.emailCustomer === true;
   taskPicked.clear();
   (t.customerIds || (t.customerId ? [t.customerId] : [])).forEach(id => taskPicked.add(id));
   renderTaskChips();

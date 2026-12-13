@@ -162,6 +162,7 @@ function pdDrains(c, body){
 
 // The body due soonest decides where the customer is listed
 function pdSoonestBody(c){
+  if(c && c.__rowBody) return c.__rowBody;   // a list row for one body of water (Dec 10)
   const withDrains = pdBodies(c).filter(b => pdDrains(c, b.key).length);
   if(!withDrains.length) return pdFirstBody(c);
   return withDrains.map(b => ({k: b.key, due: pdAddMonths(pdDrains(c, b.key)[0].date, pdEvery(c, b.key))}))
@@ -253,6 +254,29 @@ function pdShownCustomers(){
 function pdSearching(){ return !!String((document.getElementById('drainSearch') || {}).value || '').trim(); }
 
 // A group still to be drained that this customer is in, if any
+// The real customer behind a list row (Dec 10): a customer with several bodies of
+// water is listed once per body, each row a thin view whose own body decides its
+// last drained, next due and list; changes always go to the real record
+function pdReal(c){ return (c && c.__real) || c; }
+
+// One row per body of water when the customer has more than one
+function pdListRows(c){
+  const bodies = pdBodies(c);
+  if(bodies.length < 2) return [c];
+  return bodies.map(b => { const v = Object.create(c); v.__rowBody = b.key; v.__real = c; return v; });
+}
+
+// The badge beside the name (Dec 10): Hot tub for a spa, the feature's own name
+// for a fountain or other water feature; the pool is named only when it shares
+// the customer with other bodies of water
+function pdBodyBadge(c, key){
+  const bodies = pdBodies(c);
+  const cat = pdBodyCategory(c, key);
+  if(cat === 'pool') return bodies.length > 1 ? {text: 'Pool', bg: '#E3EEF8', fg: '#1D4B73'} : null;
+  if(cat === 'spa') return {text: 'Hot tub', bg: '#FBE7DF', fg: '#7A3418'};
+  return {text: pdBodyLabel(c, key) || 'Water feature', bg: '#DDF1EA', fg: '#0B5240'};
+}
+
 function pdOpenGroupFor(cid){
   return drainGroups.find(g => (g.customerIds || []).indexOf(cid) !== -1 && !pdGroupDrained(g, cid));
 }
@@ -316,7 +340,7 @@ function renderPoolDrains(){
   pdFillMenus();
   const shown = pdShownCustomers();
   const byBucket = {overdue: [], soon: [], never: [], later: [], self: []};
-  shown.forEach(c => byBucket[pdBucket(c)].push(c));
+  shown.forEach(c => pdListRows(c).forEach(r => byBucket[pdBucket(r)].push(r)));   // a row for each body of water (Dec 10)
   // Most overdue first; due soonest first; never and up-to-date by name / due
   // Every list A–Z, the same as the Customers tab (Oct 13; they were by due date)
   Object.keys(byBucket).forEach(k => byBucket[k].sort((a, b) => sortKeyName(a.name).localeCompare(sortKeyName(b.name))));
@@ -377,7 +401,8 @@ function renderPoolDrains(){
     }
     const n = document.createElement('span');
     n.style.cssText = "margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:12.5px;font-weight:600;color:" + (list.length ? b.tone : 'var(--muted)') + ';';
-    n.textContent = list.length + (list.length === 1 ? ' customer' : ' customers');
+    const nCust = new Set(list.map(r => r.id)).size;
+    n.textContent = nCust + (nCust === 1 ? ' customer' : ' customers');
     head.appendChild(n);
     if(list.length){
       head.addEventListener('click', e=>{
@@ -443,14 +468,14 @@ function renderPoolDrains(){
           a.title = (on ? 'Tick ' : 'Untick ') + PD_COL_WORDS[col] + ' for everyone in this list';
           a.addEventListener('click', e=>{
             e.preventDefault(); e.stopPropagation();   // not the Select all box this sits in
-            list.forEach(c=>{
+            list.map(pdReal).filter((c, i, a) => a.indexOf(c) === i).forEach(c=>{
               pdColSet(c, col, on);
               pdApplyCustSettings(c);
             });
             saveCustomers();
             pdKeepHeight = true;
             try{ renderPoolDrains(); } finally { pdKeepHeight = false; }
-            showToast(PD_COL_WORDS[col] + (on ? ' on' : ' off') + ' for ' + list.length + (list.length === 1 ? ' customer' : ' customers'));
+            showToast(PD_COL_WORDS[col] + (on ? ' on' : ' off') + ' for ' + nCust + (nCust === 1 ? ' customer' : ' customers'));
           });
           return a;
         };
@@ -609,11 +634,14 @@ function pdTickCol(c, col){
 }
 
 function pdRow(c, b){
+  const view = c; c = pdReal(c);
+  const rowOwnBody = view.__rowBody || '';
   const row = document.createElement('div');
   row.className = 'press-row';
   row.style.cssText = 'display:flex;align-items:center;gap:12px;padding:9px 6px;border-top:1px solid var(--line);cursor:pointer;border-radius:6px;';
   row.title = 'Open ' + displayName(c.name) + '’s drains';
   row.dataset.pdCustomer = c.id;
+  if(rowOwnBody) row.dataset.pdBody = rowOwnBody;
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.style.cssText = 'margin:0;flex-shrink:0;';   // the filter cleans' size (Oct 25)
@@ -627,6 +655,8 @@ function pdRow(c, b){
   boxCell.addEventListener('click', e => e.stopPropagation());
   box.addEventListener('change', ()=>{
     if(box.checked) drainPicked.add(c.id); else drainPicked.delete(c.id);
+    // The customer's other rows follow (Dec 10)
+    document.querySelectorAll('[data-pd-customer]').forEach(r => { if(r !== row && r.dataset.pdCustomer === String(c.id)){ const x = r.querySelector('input[type=checkbox]'); if(x) x.checked = box.checked; } });
     pdRenderSelBar();
     // The list's "Select all" follows
     const card = row.closest('div[style*="border-radius:12px"]');
@@ -647,7 +677,19 @@ function pdRow(c, b){
   ad.className = 'pd-scroll-name';
   ad.style.cssText = 'overflow:hidden;white-space:nowrap;font-size:11.5px;font-weight:400;color:var(--muted);margin-top:1px;';
   ad.textContent = fullAddressFor(c) || 'No address on file';
-  who.appendChild(nm); who.appendChild(ad);
+  // Beside the name: Hot tub, or the water feature's own name (Dec 10)
+  const badge = pdBodyBadge(c, rowOwnBody || pdSoonestBody(c));
+  if(badge){
+    const nmWrap = document.createElement('div');
+    nmWrap.style.cssText = 'display:flex;align-items:center;gap:6px;min-width:0;';
+    nm.style.cssText += 'flex:0 1 auto;min-width:0;';
+    const bd = document.createElement('span');
+    bd.className = 'pd-body-badge';
+    bd.style.cssText = 'flex:0 0 auto;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:6px;white-space:nowrap;background:' + badge.bg + ';color:' + badge.fg + ';';
+    bd.textContent = badge.text;
+    nmWrap.appendChild(nm); nmWrap.appendChild(bd);
+    who.appendChild(nmWrap); who.appendChild(ad);
+  } else { who.appendChild(nm); who.appendChild(ad); }
   row.appendChild(who);
 
   // In a group that hasn't drained yet: its name and date
@@ -735,12 +777,12 @@ function pdRow(c, b){
   sched.style.cssText = 'width:auto;padding:5px 10px;font-size:12px;flex-shrink:0;';
   sched.textContent = 'Schedule';
   sched.title = 'Put ' + displayName(c.name) + ' on a day on the drain calendar';
-  sched.addEventListener('click', e=>{ e.stopPropagation(); pdScheduleOne(c); });
+  sched.addEventListener('click', e=>{ e.stopPropagation(); pdScheduleOne(c, rowOwnBody); });
   // Its press area (Nov 1): the button with room round it, full height
   const schedCell = document.createElement('div');
   schedCell.style.cssText = 'flex:0 0 auto;align-self:stretch;display:flex;align-items:center;margin:-9px -6px -9px -10px;padding:9px 6px 9px 10px;cursor:pointer;';
   schedCell.title = sched.title;
-  schedCell.addEventListener('click', e=>{ e.stopPropagation(); if(e.target !== sched) pdScheduleOne(c); });
+  schedCell.addEventListener('click', e=>{ e.stopPropagation(); if(e.target !== sched) pdScheduleOne(c, rowOwnBody); });
   schedCell.appendChild(sched);
   row.appendChild(schedCell);
   // Photo required and Email customer, after Schedule (Oct 19)
@@ -748,7 +790,7 @@ function pdRow(c, b){
   row.appendChild(pdTickCol(c, 'cleanphoto'));
   row.appendChild(pdTickCol(c, 'email'));
 
-  const rowBody = pdSoonestBody(c);
+  const rowBody = rowOwnBody || pdSoonestBody(c);
   const last = pdLast(c, rowBody), due = pdDue(c, rowBody);
   const lastCol = document.createElement('div');
   lastCol.style.cssText = 'flex:0 0 150px;width:150px;font-size:12px;color:var(--muted);line-height:1.35;';
@@ -2548,7 +2590,7 @@ function pdOpenExtraWork(e, name, onDone){
 // (Add to schedule, Nov 1): a calendar, click a day to put them on it. Each
 // day shows the jobs already on it as coloured tags, and hovering a day lists
 // them: drains, filter cleans, work orders and tasks, who and which technician.
-function pdScheduleOne(c){ pdScheduleCustomers([c.id]); }
+function pdScheduleOne(c, body){ pdScheduleCustomers([c.id], body); }
 
 function pdAddToDay(cids){ pdScheduleCustomers(cids); }
 
@@ -2658,7 +2700,7 @@ function pdDayTip(anchor, iso, jobs){
   tip.style.left = left + 'px'; tip.style.top = top + 'px';
 }
 
-function pdScheduleCustomers(cids){
+function pdScheduleCustomers(cids, onlyBody){   // onlyBody: just that body of water (Dec 10)
   cids = (cids || []).filter(id => customers.some(c => c && c.id === id));
   if(!cids.length) return;
   const many = cids.length > 1;
@@ -2684,7 +2726,7 @@ function pdScheduleCustomers(cids){
     });
     if(names.length > 12){ const t = document.createElement('span'); t.style.cssText = 'font-size:12px;font-weight:600;margin-right:6px;'; t.textContent = '+ ' + (names.length - 12) + ' more'; sub.appendChild(t); }
     const w = document.createElement('span'); w.textContent = 'click a day to put them on it'; sub.appendChild(w);
-  } else sub.textContent = displayName(one.name) + ' · click a day to put them on it';
+  } else sub.textContent = displayName(one.name) + (onlyBody ? ' (' + pdBodyLabel(one, onlyBody) + ')' : '') + ' · click a day to put them on it';
   const close = ()=>{ pdDayTip(null); overlay.remove(); };
   overlay.querySelector('[data-cancel]').addEventListener('click', close);
   const host = overlay.querySelector('[data-cal]');
@@ -2761,7 +2803,7 @@ function pdScheduleCustomers(cids){
         const added = [];
         cids.forEach(cid=>{
           if(list.some(x => x.date === iso && x.customerId === cid)) return;
-          const kinds = pdKindsFor(customers.find(x => x.id === cid));
+          const kinds = (onlyBody && pdKindsFor(customers.find(x => x.id === cid)).indexOf(onlyBody) !== -1) ? [onlyBody] : pdKindsFor(customers.find(x => x.id === cid));
           const ent = {id: 'dc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), date: iso, customerId: cid, bodyKind: kinds[0], bodyKinds: kinds.slice()};   // every body of water (Oct 18)
           list.push(ent); added.push(ent);
         });

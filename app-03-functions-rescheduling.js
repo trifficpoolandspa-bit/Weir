@@ -484,6 +484,42 @@ function fullWeeklyOrder(day){
   return out;
 }
 
+// ONE-TIME REPAIR (Dec 12): sends the route order this phone shows, for every
+// weekday and every technician, to the office as the company's weekly order.
+// For when the website's order got scrambled and this phone still has the right
+// one. To be removed once it has been used.
+function sendPhoneRouteOrderToOffice(){
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const techKeys = Array.from(technicianRouteKeys());
+  let sent = 0;
+  days.forEach(day=>{
+    const iso = isoForDay(day);
+    const ids = [];
+    techKeys.forEach(tech=>{
+      const mine = customers.filter(c => c && c.active !== false && customerServicedOn(c, day)
+        && (c.technicianId ? String(c.technicianId) : 'unassigned') === tech).map(c => c.id);
+      if(!mine.length) return;
+      // What this phone shows: its own order for the date, then for the weekday, then the office's
+      const known = [].concat(fieldRouteOrder['date:' + iso + '|' + tech] || [], fieldRouteOrder['day:' + day + '|' + tech] || [],
+        fieldRouteOrder['day:' + day] || [], fieldRouteOrder[day] || [], websiteOrderForDay(day));
+      const out = [];
+      known.forEach(id => { if(mine.includes(id) && !out.includes(id)) out.push(id); });
+      mine.forEach(id => { if(!out.includes(id)) out.push(id); });
+      out.forEach(id => ids.push(id)); sent += out.length;
+    });
+    if(ids.length) saveCompanyRouteOrder(day, ids);
+  });
+  return sent;
+}
+
+async function askSendPhoneRouteOrder(){
+  if(!isAdminUser()){ showToast('Only an owner or admin can do this'); return; }
+  const ok = await confirmDialog('Send the route order this phone shows to the office? It replaces the weekly route order on the website and on every phone.', 'Yes, send it');
+  if(!ok) return;
+  const n = sendPhoneRouteOrderToOffice();
+  showToast('Route order sent for ' + n + ' stops');
+}
+
 async function adminVersion_orderPerm(){
   if(!pendingOrderIds) return hideOrderBanner();
   const ok = await confirmDialog('Use this order every ' + selectedHomeDay +

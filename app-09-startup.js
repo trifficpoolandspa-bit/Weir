@@ -5365,6 +5365,8 @@ const VJ_MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stro
 (function(){
   const btn = document.getElementById('btnVoiceJobs');
   if(btn) btn.addEventListener('click', vjBarTap);
+  const fix = document.getElementById('btnSendRouteOrder');
+  if(fix) fix.addEventListener('click', askSendPhoneRouteOrder);   // one-time route order repair (Dec 12)
   // Shown only on the calendar page
   setInterval(vjSyncBar, 300);
 })();
