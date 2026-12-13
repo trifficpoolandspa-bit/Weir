@@ -1203,6 +1203,8 @@ function alertDialog(message, title){
 
 function confirmDialog(message, confirmLabel){
   confirmLabel = confirmLabel || 'Delete';
+  // The calendar voice's own "Delete this job?" window already asked (Dec 13)
+  if(typeof acalAutoYes !== 'undefined' && acalAutoYes){ acalAutoYes = false; return Promise.resolve(true); }
   return new Promise((resolve)=>{
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';

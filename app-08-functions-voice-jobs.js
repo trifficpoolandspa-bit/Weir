@@ -542,7 +542,7 @@ function vjApplySpoken(k, text){
 }
 
 // ----- understanding what was said -----
-function vjNorm(t){ return String(t || '').toLowerCase().replace(/[^a-z0-9&'\s/-]/g, ' ').replace(/\s+/g, ' ').trim(); }
+function vjNorm(t){ return String(t || '').toLowerCase().replace(/['\u2019]s\b/g, '').replace(/[^a-z0-9&'\s/-]/g, ' ').replace(/\s+/g, ' ').trim(); }
 
 function vjParseJob(text){
   const t = vjNorm(text);
@@ -728,7 +728,9 @@ function vjParseSaid(text){
   return out;
 }
 
-function vjOpenSaid(text){
+function vjOpenSaid(text, noChange){
+  // "Move Chuck's drain to the 14th" / "delete Chuck's drain": an upcoming job already there (Dec 13)
+  if(!noChange){ const ch = vjParseChange(text); if(ch) return vjChangeOpen(text, ch); }
   const p = vjParseSaid(text);
   const prev = {Day: p.day, Technician: p.tech, Customers: p.customers, Customer: p.customers[0] || ''};
   let st = vjInit(p.job || '', prev);
@@ -926,4 +928,184 @@ function vjRouteDraw(){
     label: ()=> icon + ' ' + vjState.st.Job + (vjRouteCustIds().length === 1 ? ' · ' + vjCustName(acalCust(vjRouteCustIds()[0])) : ''),
     stopsFor: (t, i) => appRouteStopsFor(t, i, null), techName: id => acalTechName(id), nameOf: c => c.name || ''});
   vjState.rp.refresh();
+}
+
+// ----- changing and deleting jobs already on the calendar (Dec 13) -----
+
+// Every job from today on, as the calendar day window builds it: its day, kind, customer, move settings and bin
+function vjJobsUpcoming(){
+  const keepSel = acalSel, keepTech = acalTech, keepMenu = acalJobMenu;
+  const out = [];
+  try{
+    acalTech = ''; acalJobMenu = false;
+    const by = acalOnDays(), today = todayDateStr();
+    acalReg = out;
+    Object.keys(by).filter(d => d >= today).sort().forEach(d=>{ acalSel = d; try{ acalDayWindow(by[d]); }catch(e){ weirProblem('vjJobsUpcoming', e); } });
+  }catch(e){ weirProblem('vjJobsUpcoming', e); }
+  acalReg = null; acalSel = keepSel; acalTech = keepTech; acalJobMenu = keepMenu;
+  return out;
+}
+
+function vjParseChange(text){
+  const raw = String(text || '').trim(), t = vjNorm(raw);
+  if(!t || /^(add|create|new|schedule|make|book|set up)\b/.test(t)) return null;
+  const del = VJ_DEL_RE.test(t), mv = VJ_MOVE_RE.test(t), soft = VJ_SOFT_RE.test(t);
+  if(!del && !mv && !soft) return null;
+  const customers = vjMatchCustomers(raw);
+  if(!customers.length) return null;
+  const kind = vjParseJob(raw);
+  let day = vjParseDay(raw);
+  const toIdx = t.lastIndexOf(' to '); if(toIdx !== -1){ const d2 = vjParseDay(t.slice(toIdx + 4)); if(d2) day = d2; }
+  if(!del && !mv){
+    const has = vjJobsUpcoming().some(e => customers.indexOf(e.cid) !== -1 && (!kind || e.kind === kind));
+    if(!has || !day) return null;
+  }
+  return {mode: del ? 'delete' : 'move', customers: customers, kind: kind, day: day};
+}
+
+function vjChangeOpen(text, ch){
+  const all = vjJobsUpcoming();
+  const list = all.filter(e => ch.customers.indexOf(e.cid) !== -1 && (!ch.kind || e.kind === ch.kind));
+  if(ch.day) list.sort((a, b) => (b.iso === ch.day) - (a.iso === ch.day) || (a.iso < b.iso ? -1 : 1));
+  vjState.chg = {mode: ch.mode, said: text, customers: ch.customers, kind: ch.kind, list: list, pick: -1, day: ch.mode === 'move' ? ch.day : '', tech: '', techSet: false, refillEdit: '', lf: null, sayDay: ch.day};
+  vjChgDraw();
+}
+
+function vjChgJob(){ const c = vjState.chg; return c && c.pick >= 0 ? c.list[c.pick] : null; }
+function vjChgTech(){ const c = vjState.chg, e = vjChgJob(); return c.techSet ? c.tech : (e ? String(e.move.techId || '') : ''); }
+function vjChgRefill(){ const c = vjState.chg, e = vjChgJob(); if(!e || c.mode !== 'move' || !e.move.refill || !c.day) return ''; return c.refillEdit || vjAddDays(c.day, e.move.refill.gap); }
+function vjChgCustName(id){ return vjCustName(acalCust(id)); }
+function vjChgReady(){
+  const c = vjState.chg, e = vjChgJob(); if(!e) return false;
+  if(c.mode === 'delete') return true;
+  if(!c.day || c.day === e.iso || c.day < todayDateStr()) return false;
+  const r = vjChgRefill(); if(e.move.refill && (!r || r <= c.day)) return false;
+  return true;
+}
+
+function vjChgDraw(){
+  const c = vjState.chg, e = vjChgJob(), del = c.mode === 'delete';
+  const many = c.customers.length > 1;
+  const row = (k, html, opts)=> '<div class="vc-row' + (c.lf === k ? ' listening' : '') + '" data-k="' + k + '"><button type="button" class="vc-val"' + (opts && opts.fixed ? ' disabled style="cursor:default;"' : '') + '><span class="vc-k">' + k + '</span><span class="vc-v' + (opts && opts.empty && c.lf !== k ? ' vc-empty' : '') + '">'
+    + (c.lf === k ? 'Listening…' : html) + '</span>' + (opts && opts.fixed ? '' : '<span class="vc-chev">›</span>') + '</button>' + (opts && opts.mic ? '<button type="button" class="vc-mic" title="Say it" aria-label="Say ' + k + '">' + VJ_MIC + '</button>' : '') + '</div>';
+  const strike = s => '<s style="color:var(--muted);font-weight:400;margin-left:8px;">' + acalEsc(s) + '</s>';
+  let body = '';
+  if(!c.list.length){
+    body = '<h2 style="margin:0 0 4px;font-size:17px;">No upcoming job found</h2><p class="vc-line">You said: “' + acalEsc(c.said) + '”</p>'
+      + '<p class="vc-line" style="font-size:14px;color:var(--ink);">Nothing coming up' + (c.kind ? ' (' + acalEsc(c.kind.toLowerCase()) + ')' : '') + ' for ' + acalEsc(c.customers.map(vjChgCustName).join(', ')) + '.</p>'
+      + '<div class="btn-row" style="display:flex;"><button class="btn btn-ghost" type="button" id="vcCancel">Close</button><button class="btn btn-primary" type="button" id="vcMakeNew">Create a job instead</button></div>';
+  } else {
+    const cust = e ? vjChgCustName(e.cid) : c.customers.map(vjChgCustName).join(' / ');
+    body = '<h2 style="margin:0 0 4px;font-size:17px;">' + (del ? 'Delete this job?' : 'Change this job?') + '</h2><p class="vc-line">You said: “' + acalEsc(c.said) + '”</p><div class="vc-rows">'
+      + row('Customer', acalEsc(cust), {fixed: true})
+      + row('Job', e ? acalEsc(e.kind + ' · ' + vjDayLabel(e.iso)) : 'Choose…', {empty: !e})
+      + (del ? (e ? row('Day', acalEsc(vjDayLabel(e.iso)), {fixed: true}) + row('Technician', acalEsc(vjTechName(e.move.techId) || 'None'), {fixed: true}) : '')
+        : row('Day', c.day ? acalEsc(vjDayLabel(c.day)) + (e ? strike(vjDayLabel(e.iso)) : '') : 'Choose…', {empty: !c.day, mic: true})
+          + row('Technician', e ? acalEsc(vjTechName(vjChgTech()) || 'None') : '—', {mic: !!e, fixed: !e})
+          + (e && e.move.refill ? row('Clean & refill', vjChgRefill() ? acalEsc(vjDayLabel(vjChgRefill())) + strike(vjDayLabel(e.move.refill.iso)) : 'Choose…', {empty: !vjChgRefill()}) : ''))
+      + '</div>';
+    if(del && e) body += '<p class="vc-line vc-note">It comes off the route too.' + (e.kind === 'Pool drain' ? ' Its Clean &amp; refill comes off with it.' : '') + '</p>';
+    if(!del && e && e.move.refill) body += '<p class="vc-line vc-note">Overnight drain: the Clean &amp; refill moves with it and keeps its gap.</p>';
+    body += '<div class="btn-row" style="display:flex;"><button class="btn btn-ghost" type="button" id="vcCancel">Cancel</button><button class="btn btn-primary' + (vjChgReady() ? '' : ' vc-off') + '" type="button" id="vcOk"' + (del ? ' style="background:var(--rust);"' : '') + '>'
+      + (del ? 'Delete' : (c.day ? 'Move to ' + acalEsc(new Date(c.day + 'T12:00:00').toLocaleDateString(undefined, {month: 'short', day: 'numeric'})) : 'Move')) + '</button></div>';
+  }
+  const o = vjBox(body);
+  o.querySelector('#vcCancel').onclick = ()=>{ vjStopListening(); o.remove(); };
+  const mk = o.querySelector('#vcMakeNew'); if(mk) mk.onclick = ()=>{ o.remove(); vjOpenSaid(c.said, true); };
+  if(!c.list.length) return;
+  o.querySelectorAll('.vc-row').forEach(r=>{
+    const k = r.dataset.k, v = r.querySelector('.vc-val'), m = r.querySelector('.vc-mic');
+    if(!v.disabled) v.onclick = ()=>{ vjStopListening(); if(k === 'Job') vjChgPickJob(); else if(k === 'Day') vjChgPickDay('Day'); else if(k === 'Clean & refill') vjChgPickDay('Refill'); else if(k === 'Technician') vjChgPickTech(); };
+    if(m) m.onclick = ()=> vjChgSay(k);
+  });
+  o.querySelector('#vcOk').onclick = ()=> vjChgGo(o);
+}
+
+function vjChgWhy(){
+  const c = vjState.chg, e = vjChgJob();
+  if(!e) return showToast('Choose the job first');
+  if(!c.day) return showToast('Choose the new day');
+  if(c.day === e.iso) return showToast('That is the same day');
+  if(c.day < todayDateStr()) return showToast('That day has passed');
+  showToast('The Clean & refill needs a day after the drain');
+}
+
+async function vjChgGo(o){
+  const c = vjState.chg, e = vjChgJob();
+  if(!vjChgReady()){ vjChgWhy(); return; }
+  const ok = o.querySelector('#vcOk'); ok.classList.add('vc-off');
+  if(c.mode === 'delete'){
+    o.remove();
+    if(!e.bin){ showToast('Couldn’t delete that — open the day and use the bin'); return; }
+    acalAutoYes = true;
+    try{ e.bin.click(); }catch(err){ weirProblem('vjChgGo', err); }
+    acalAutoYes = false;
+    return;
+  }
+  const to = c.day, refillTo = vjChgRefill() || undefined;
+  let moved = false;
+  try{ moved = (await e.move.onMove(to, vjChgTech(), refillTo)) !== false; }catch(err){ console.warn('move failed', err); }
+  o.remove();
+  if(!moved){ showToast('Couldn’t move that — check the signal and try again'); return; }
+  acalDraw();
+  showToast('Moved to ' + new Date(to + 'T12:00:00').toLocaleDateString(undefined, {month: 'short', day: 'numeric'}));
+}
+
+function vjChgSay(k){
+  const c = vjState.chg;
+  if(vjState.rec && c.lf === k){ vjStopListening(); vjChgDraw(); return; }
+  vjStopListening(); c.lf = k; vjChgDraw();
+  vjListenOnce(text => {
+    c.lf = null;
+    if(!document.getElementById('vcOverlay')) return;
+    if(k === 'Day'){ const d = vjParseDay(text); if(d){ c.day = d; c.refillEdit = ''; } else showToast('Couldn’t match that — try again or tap the line'); }
+    else if(k === 'Technician'){ const t = vjMatchTech(text, true); if(t !== null){ c.tech = t; c.techSet = true; } else showToast('Couldn’t match that — try again or tap the line'); }
+    vjChgDraw();
+  }, ()=>{ c.lf = null; if(document.getElementById('vcOverlay')) vjChgDraw(); });
+}
+
+function vjChgPickJob(){
+  const c = vjState.chg, many = c.customers.length > 1;
+  const o = vjBox(vjHead('Which job?') + '<div class="vc-list vc-scroll">' + c.list.map((e, i) => '<button type="button" data-i="' + i + '" class="' + (c.pick === i ? 'on' : '') + '">' + acalEsc(e.kind + ' · ' + vjDayLabel(e.iso))
+    + '<small>' + acalEsc((many ? vjChgCustName(e.cid) + ' · ' : '') + (vjTechName(e.move.techId) || 'No technician') + (c.sayDay && e.iso === c.sayDay ? ' · the day you said' : '')) + '</small></button>').join('') + '</div>' + vjFoot());
+  o.querySelector('#vcBack').onclick = ()=> vjChgDraw();
+  o.querySelectorAll('.vc-list button').forEach(b => b.onclick = ()=>{
+    const i = +b.dataset.i; if(c.pick !== i){ c.pick = i; c.techSet = false; c.refillEdit = ''; }
+    vjChgDraw();
+  });
+}
+
+function vjChgPickTech(){
+  const c = vjState.chg, cur = vjChgTech();
+  const o = vjBox(vjHead('Choose a technician') + '<div class="vc-list">' + vjTechs().map(t => '<button type="button" data-v="' + acalEsc(String(t.id)) + '" class="' + (String(t.id) === cur ? 'on' : '') + '">' + acalEsc(t.name || 'Technician') + '</button>').join('') + '</div>' + vjFoot());
+  o.querySelector('#vcBack').onclick = ()=> vjChgDraw();
+  o.querySelectorAll('.vc-list button').forEach(b => b.onclick = ()=>{ c.tech = b.dataset.v; c.techSet = true; vjChgDraw(); });
+}
+
+function vjChgPickDay(which){
+  const c = vjState.chg, today = todayDateStr();
+  const min = which === 'Refill' ? vjAddDays(c.day || today, 1) : today;
+  const cur = which === 'Refill' ? vjChgRefill() : c.day;
+  let ym = (cur || min).slice(0, 7);
+  const o = vjBox('');
+  const draw = ()=>{
+    const [y, m] = ym.split('-').map(Number);
+    const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+    let g = '<div class="vc-cal"><div class="vc-cal-nav"><button type="button" id="vcPrev" aria-label="Earlier month">‹</button><div class="vc-cal-h">' + new Date(y, m - 1, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'})
+      + '</div><button type="button" id="vcNext" aria-label="Later month">›</button></div><div class="vc-cal-g">' + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => '<b>' + x + '</b>').join('');
+    for(let i = 0; i < first; i++) g += '<i></i>';
+    for(let d = 1; d <= days; d++){
+      const iso = ym + '-' + String(d).padStart(2, '0');
+      g += '<button type="button" data-d="' + iso + '" ' + (iso < min ? 'disabled style="opacity:.35;"' : '') + ' class="' + (iso === cur ? 'on' : '') + '">' + d + '</button>';
+    }
+    o.querySelector('.confirm-box').innerHTML = vjHead(which === 'Refill' ? 'Clean & refill day' : 'Choose a day') + g + '</div></div>' + vjFoot();
+    o.querySelector('#vcBack').onclick = ()=> vjChgDraw();
+    o.querySelector('#vcPrev').onclick = ()=>{ ym = vjIso(new Date(y, m - 2, 1)).slice(0, 7); draw(); };
+    o.querySelector('#vcNext').onclick = ()=>{ ym = vjIso(new Date(y, m, 1)).slice(0, 7); draw(); };
+    o.querySelectorAll('.vc-cal-g button').forEach(b => b.onclick = ()=>{
+      if(which === 'Refill') c.refillEdit = b.dataset.d; else { c.day = b.dataset.d; c.refillEdit = ''; }
+      vjChgDraw();
+    });
+  };
+  draw();
 }

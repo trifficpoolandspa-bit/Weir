@@ -2171,7 +2171,7 @@ function openProductServiceModal(opts){
   // price, a unit and Extra charge chemical, with its abbreviation and colour.
   overlay.innerHTML = `
     <div class="confirm-box ps-window" style="max-width:460px;">
-      <!-- Add line item (Nov 1) -->
+      <!-- Add line item (Nov 1). No browser suggestion lists on its boxes (Dec 13) -->
       <h3 style="font-size:15px;margin:0 0 4px;">Add line item</h3>
       <p style="font-size:11.5px;color:var(--muted);margin:0 0 14px;">Pick a category, give it a name and a price, and it’s ready to drop onto any estimate or work order.</p>
       <div class="field"><label>Category</label>
@@ -2183,10 +2183,10 @@ function openProductServiceModal(opts){
           <option value="chemicals">Chemical</option>
         </select>
       </div>
-      <div class="field"><label>Product or service</label><input id="psName" placeholder="e.g. Filter replacement"></div>
-      <div class="field"><label>Price ($)</label><input id="psPrice" type="number" step="0.01" placeholder="0.00"></div>
-      <div class="field" data-for="other"><label>Description (optional)</label><textarea id="psDesc" rows="3" placeholder="What’s included. Shows under the line on estimates and work orders."></textarea></div>
-      <div class="field" data-for="chem"><label>Unit (optional)</label><input id="psUnit" placeholder="gal, lb, oz, tab…"></div>
+      <div class="field"><label>Product or service</label><input id="psName" autocomplete="weir-ps-name" autocapitalize="sentences" spellcheck="false" placeholder="e.g. Filter replacement"></div>
+      <div class="field"><label>Price ($)</label><input id="psPrice" type="number" step="0.01" autocomplete="off" placeholder="0.00"></div>
+      <div class="field" data-for="other"><label>Description (optional)</label><textarea id="psDesc" autocomplete="off" rows="3" placeholder="What’s included. Shows under the line on estimates and work orders."></textarea></div>
+      <div class="field" data-for="chem"><label>Unit (optional)</label><input id="psUnit" autocomplete="weir-ps-unit" placeholder="gal, lb, oz, tab…"></div>
       <!-- Only the box and its words tick it (Oct 2); the rest of the line does nothing -->
       <div class="field" data-for="chem">
         <label class="ps-tick" style="display:inline-flex;align-items:center;gap:8px;width:auto;margin:0;padding:6px 10px 6px 8px;border:1px solid transparent;border-radius:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-family:'Inter',sans-serif;font-size:14px;font-weight:500;color:var(--ink);">

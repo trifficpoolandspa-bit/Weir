@@ -841,6 +841,50 @@ document.getElementById('btnAddInventory').addEventListener('click', ()=>{ openI
     if(justFocused && e.target === justFocused){ e.preventDefault(); }
     justFocused = null;
   }, true);
+
+  // A quick second press (Dec 13): the browser reads two fast presses as a
+  // double-click and highlights a word, so the cursor only went where you
+  // pressed after a pause. The cursor now goes straight to the spot pressed,
+  // however fast the presses come. (Number boxes can't be placed this way, so
+  // they are left as they were.)
+  let measure = null;
+  const caretFromX = (el, clientX)=>{
+    const cs = getComputedStyle(el);
+    if(!measure) measure = document.createElement('canvas').getContext('2d');
+    measure.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+    const box = el.getBoundingClientRect();
+    const x = clientX - box.left - parseFloat(cs.borderLeftWidth) - parseFloat(cs.paddingLeft) + el.scrollLeft;
+    const text = el.value;
+    let best = 0, bestGap = Infinity;
+    for(let i = 0; i <= text.length; i++){
+      const gap = Math.abs(measure.measureText(text.slice(0, i)).width - x);
+      if(gap < bestGap){ bestGap = gap; best = i; }
+    }
+    return best;
+  };
+  // On letting go: if it was a press (not a drag) on a box that was already
+  // open, and the whole text is still highlighted or the browser took the fast
+  // presses for a double-click, the cursor goes to the spot pressed
+  let down = null, pressedEl = null;   // pressedEl: the box that has had its first press since it was opened
+  document.addEventListener('focusin', e=>{ if(e.target !== pressedEl) pressedEl = null; });
+  document.addEventListener('mousedown', e=>{
+    const el = e.target;
+    down = (e.button === 0 && inPS(el) && el.type !== 'number')
+      ? {el: el, x: e.clientX, y: e.clientY, was: pressedEl === el, n: e.detail} : null;
+  }, true);
+  document.addEventListener('mouseup', e=>{
+    const d = down; down = null;
+    if(d) pressedEl = d.el;
+    if(!d || e.target !== d.el || Math.abs(e.clientX - d.x) > 4 || Math.abs(e.clientY - d.y) > 4) return;
+    const el = d.el;
+    setTimeout(()=>{
+      try{
+        const all = el.selectionStart === 0 && el.selectionEnd === el.value.length && el.value.length > 0;
+        const word = el.selectionStart !== el.selectionEnd;
+        if((d.was && all) || d.n >= 2 && word){ const at = caretFromX(el, d.x); el.setSelectionRange(at, at); }
+      }catch(err){}
+    }, 0);
+  }, true);
 })();
 
 

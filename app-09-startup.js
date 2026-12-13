@@ -5365,8 +5365,12 @@ const VJ_MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stro
 (function(){
   const btn = document.getElementById('btnVoiceJobs');
   if(btn) btn.addEventListener('click', vjBarTap);
-  const fix = document.getElementById('btnSendRouteOrder');
-  if(fix) fix.addEventListener('click', askSendPhoneRouteOrder);   // one-time route order repair (Dec 12)
   // Shown only on the calendar page
   setInterval(vjSyncBar, 300);
 })();
+
+// The calendar voice's change/delete lookup (Dec 13)
+var acalReg = null, acalAutoYes = false;
+var VJ_MOVE_RE = /\b(change|changing|move|moving|reschedule|re-?schedule|rebook|re-?book|shift|push|pushing|pushed|bump|bumping|postpone|delay|put off|pull up|pull forward|pulled up|switch|swap|update|adjust|edit|modify|reset|relocate|transfer)\b/;
+var VJ_DEL_RE = /\b(delete|deleting|remove|removing|cancel|canceling|cancelling|take off|take (?:[a-z]+ ){0,5}?off|scratch|erase|get rid of|scrap|nix|call off|do away with|wipe)\b/;
+var VJ_SOFT_RE = /\b(should be on|should be|is now|are now|now on|now the|instead|rather)\b/;
