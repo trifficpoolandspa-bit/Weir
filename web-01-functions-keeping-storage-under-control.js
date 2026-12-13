@@ -1744,6 +1744,49 @@ function openInventoryBrandWindow(row, done){
 
 // The window that adds products and chemicals to inventory: tick any number
 // (Shift-click ticks a run), then Add. Services are left out: they can't be counted.
+// A new product or chemical made from the inventory tab (Dec 13): it goes on Products and Services and into inventory together
+function openInventoryNewProductWindow(){
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div class="confirm-box" style="max-width:420px;width:100%;max-height:92vh;overflow-y:auto;">'
+    + '<h3 style="font-size:15px;margin:0 0 4px;">New product</h3>'
+    + '<p style="font-size:11.5px;color:var(--muted);margin:0 0 14px;">It is added to Products and Services and to your inventory in one step.</p>'
+    + '<div class="field"><label>Type</label><select id="invNpType"><option value="products">Product</option><option value="chemicals">Chemical</option></select></div>'
+    + '<div class="field"><label>Name</label><input id="invNpName" autocomplete="off" autocapitalize="sentences" spellcheck="false"></div>'
+    + '<div class="field"><label>Price ($)</label><input id="invNpPrice" type="number" step="0.01" autocomplete="off" placeholder="0.00"></div>'
+    + '<div class="field"><label>Unit (optional)</label><input id="invNpUnit" autocomplete="off" placeholder="gal, lb, oz, tab…"></div>'
+    + '<div class="field"><label>Brand (optional)</label><input id="invNpBrand" autocomplete="off"></div>'
+    + '<div style="display:flex;gap:10px;"><div class="field" style="flex:1;"><label>On hand</label><input id="invNpOn" type="number" step="any" min="0" autocomplete="off"></div>'
+    + '<div class="field" style="flex:1;"><label>Reorder at</label><input id="invNpReorder" type="number" step="any" min="0" autocomplete="off"></div></div>'
+    + '<div class="btn-row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);"><button type="button" class="btn btn-ghost" id="invNpCancel">Cancel</button><button type="button" class="btn btn-primary" id="invNpAdd">Add</button></div></div>';
+  document.body.appendChild(overlay);
+  const $ = id => overlay.querySelector('#' + id);
+  const shut = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+  overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  $('invNpCancel').addEventListener('click', shut);
+  $('invNpAdd').addEventListener('click', ()=>{
+    const name = $('invNpName').value.trim();
+    if(!name){ showToast('Give it a name first'); $('invNpName').focus(); return; }
+    if(productsServices.some(x => x && String(x.name || '').trim().toLowerCase() === name.toLowerCase())){ showToast('That name is already on Products and Services'); $('invNpName').focus(); return; }
+    const chem = $('invNpType').value === 'chemicals';
+    const item = {key: 'ps_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name: name, price: $('invNpPrice').value.trim(), unit: $('invNpUnit').value.trim(), extraCharge: false, category: $('invNpType').value};
+    psAdd(item);
+    invAddProducts([item]);
+    const row = inventory.find(x => x && x.productKey === item.key);
+    if(row){
+      const on = invNum($('invNpOn').value), re = invNum($('invNpReorder').value), brand = $('invNpBrand').value.trim();
+      const ch = {};
+      if(on !== null) ch.on = on; if(re !== null) ch.reorder = re; if(brand) ch.brand = brand;
+      if(Object.keys(ch).length) invSet(row, ch);
+    }
+    shut();
+    try{ renderProductsServicesList(); }catch(e){ weirProblem('openInventoryNewProductWindow', e); }
+    renderInventoryList();
+    showToast(name + ' added to Products and Services and inventory');
+  });
+  try{ $('invNpName').focus(); }catch(e){}
+}
+
 function openInventoryAddWindow(){
   const taken = {};
   inventory.forEach(r => { if(r && r.productKey) taken[r.productKey] = true; });
@@ -1759,6 +1802,7 @@ function openInventoryAddWindow(){
     + '<button type="button" id="invAddClose" aria-label="Close" title="Close" style="flex:0 0 auto;width:28px;height:28px;padding:0;border-radius:50%;border:1.5px solid var(--line);background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;">'
     + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--teal-deep)" stroke-width="2.6" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>'
     + '<p style="font-size:11.5px;color:var(--muted);margin:0 0 10px;">Tick the products and chemicals you keep in stock. Services can’t be counted, so they aren’t listed.</p>'
+    + '<button type="button" class="btn btn-ghost" id="invNewProd" style="width:100%;margin:0 0 10px;padding:9px 12px;font-size:13.5px;border-style:dashed;display:flex;align-items:center;justify-content:center;gap:6px;"><span style="font-size:17px;line-height:1;">+</span> New product or chemical</button>'
     + '<input id="invAddQ" placeholder="Search products and chemicals" autocomplete="off" style="margin:0 0 10px;">'
     + '<div id="invAddList" style="flex:1;overflow-y:auto;min-height:0;"></div>'
     + '<div class="btn-row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">'
@@ -1768,6 +1812,7 @@ function openInventoryAddWindow(){
   const list = overlay.querySelector('#invAddList'), q = overlay.querySelector('#invAddQ'), go = overlay.querySelector('#invAddGo');
   const shut = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
   overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  overlay.querySelector('#invNewProd').addEventListener('click', ()=>{ shut(); openInventoryNewProductWindow(); });
   overlay.querySelector('#invAddClose').addEventListener('click', shut);
   overlay.querySelector('#invAddCancel').addEventListener('click', shut);
 

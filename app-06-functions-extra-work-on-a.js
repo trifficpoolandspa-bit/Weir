@@ -240,7 +240,7 @@ function acalDayWindow(on){
   };
   // Saying "move" or "delete" in the calendar voice (Dec 13): while acalReg is a list, each job's move
   // settings and bin are noted here so the voice window can use them
-  const regAdd = (kind, cid, move, bin)=>{ if(Array.isArray(acalReg) && move && move._opts && cid) acalReg.push({kind: kind, cid: String(cid), iso: iso, move: move._opts, bin: bin || null}); };
+  const regAdd = (kind, cid, move, bin, tech)=>{ if(Array.isArray(acalReg) && cid && ((move && move._opts) || bin)) acalReg.push({kind: kind, cid: String(cid), iso: iso, move: (move && move._opts) || null, bin: bin || null, tech: String(tech || (move && move._opts && move._opts.techId) || '')}); };
   on.fc.forEach(g=>{
     const fcTagExtra = g.solo ? '' : g.name + (g.tech ? ' · ' + acalTechName(g.tech) : '');
     g.rows.forEach(r => {
@@ -317,7 +317,7 @@ function acalDayWindow(on){
         return true;
       }
     });
-    regAdd('Filter clean', r.cid, fcMove, fcBin);
+    regAdd('Filter clean', r.cid, fcMove, fcBin, r.tech);
     row((acalCust(r.cid) || {}).name || 'Customer', '', r.st, [techPick(r.tech, r.st === 'done', async tech=>{
       // The group's own list says who does this customer; the filter clean on
       // the route (if it's been sent) follows
@@ -436,7 +436,7 @@ function acalDayWindow(on){
           showToast('Taken off');
         });
         right.push(bin);
-        regAdd('Pool drain', r.cid, right.find(x => x && x._opts), bin);
+        regAdd('Pool drain', r.cid, right.find(x => x && x._opts), bin, r.tech);
       }
       const pdItems = r.entry && Array.isArray(r.entry.extraWork) ? r.entry.extraWork.filter(li => li && String(li.description || '').trim()) : [];
       row((acalCust(r.cid) || {}).name || 'Customer', r.bodies.length > 1 ? r.bodies.join(', ') : '', r.st, right, !r.entry ? null : {done: r.st === 'done', items: pdItems, save: async items=>{
@@ -553,7 +553,7 @@ function acalDayWindow(on){
           showToast('Taken off');
         });
         right.push(bin);
-        regAdd(k === 'wo' ? 'Work order' : tag === 'cr' ? 'Clean & refill' : 'Task', it.cid, right.find(x => x && x._opts), bin);
+        regAdd(k === 'wo' ? 'Work order' : tag === 'cr' ? 'Clean & refill' : 'Task', it.cid, right.find(x => x && x._opts), bin, rec.technicianId);
       }
       row(name, sub, it.st, right, {done: done, items: (Array.isArray(rec.extraWork) ? rec.extraWork : []).filter(li => li && String(li.description || '').trim()), save: async items=>{
         // Extra work on a work order, task or Clean & refill (Nov 3): each item a
