@@ -8,7 +8,7 @@
 // Bump the version to force every device to take a fresh copy.
 // Renamed with the app. The new name means every device builds a fresh
 // cache and drops the old one, which is what the line below already does.
-const CACHE_NAME = 'weir-cache-v709';
+const CACHE_NAME = 'weir-cache-v710';
 
 const PRECACHE_URLS = [
   './',
@@ -48,7 +48,8 @@ async function precache(){
   const cache = await caches.open(CACHE_NAME);
   const results = await Promise.allSettled(
     PRECACHE_URLS.map(async (url)=>{
-      const res = await fetch(url, {cache: 'reload'});
+      // A throwaway query on the address gets past a stale copy held by the host's own cache (Dec 13)
+      const res = await fetch(url + (url.indexOf('?') === -1 ? '?' : '&') + 'v=' + CACHE_NAME, {cache: 'reload'});
       if(!res || !res.ok) throw new Error('skipped ' + url);
       await cache.put(url, res);
     })

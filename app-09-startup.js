@@ -16,6 +16,25 @@
 // Both keys are public ones, already readable by anyone who views the page.
 // What keeps a company's data private is the row rules on the server, not the
 // key being secret.
+// Dec 13: a phone can end up with the new start-up file next to an old or missing voice file (a deploy that
+// landed in two goes, or a stale copy kept by the offline cache). Then the voice functions are missing and the app
+// throws. Once per session this throws the stored copies away and loads everything fresh from the server.
+if(typeof vjBarTap !== 'function'){
+  try{
+    window.__weirSkew = true;
+    if(!sessionStorage.getItem('weirHeal')){
+      sessionStorage.setItem('weirHeal', String(Date.now()));
+      (async ()=>{
+        try{
+          if(window.caches){ const ks = await caches.keys(); for(const k of ks) await caches.delete(k); }
+          if(navigator.serviceWorker){ const rs = await navigator.serviceWorker.getRegistrations(); for(const r of rs) await r.unregister(); }
+        }catch(e){}
+        location.reload();
+      })();
+    }
+  }catch(e){}
+}
+
 const WEIR_SERVERS = {
   'weir-beta': {url: 'https://mjjgvpejbibybhsmrdno.supabase.co',
                 key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1qamd2cGVqYmlieWJoc21yZG5vIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwOTIyNzgsImV4cCI6MjEwNTY2ODI3OH0.fC627DhuydW81Bie_abdlWTZ-FykNHZUMVd9RrFJSJg'},
@@ -5364,7 +5383,7 @@ const VJ_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july
 const VJ_MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>';
 (function(){
   const btn = document.getElementById('btnVoiceJobs');
-  if(btn) btn.addEventListener('click', vjBarTap);
+  if(btn) btn.addEventListener('click', ()=>{ if(typeof vjBarTap === 'function') vjBarTap(); });
   // Shown only on the calendar page
   setInterval(vjSyncBar, 300);
 })();
