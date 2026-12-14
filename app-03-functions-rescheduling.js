@@ -3437,12 +3437,12 @@ function rescheduleDoneJob(job, move){
   const overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
   overlay.innerHTML = '<div class="confirm-box" id="rdjBox" style="max-width:420px;max-height:92vh;overflow-y:auto;">'
-    + '<h3 style="font-size:16px;margin:0 0 4px;">Reservice</h3>'
+    + '<h3 style="font-size:16px;margin:0 0 4px;">Reschedule</h3>'
     + '<p style="font-size:12.5px;color:var(--muted);margin:0 0 14px;"></p>'
     + '<div class="field"><label>Date</label><input type="date" id="rdjDate" data-nopast></div>'
     + '<div class="field"><label>Technician</label><select id="rdjTech"></select></div>'
     + (move ? '' : '<div class="field" id="rdjRpHost" style="display:none;"></div>')
-    + '<div class="btn-row" style="flex-wrap:nowrap;"><button type="button" class="btn btn-primary" id="rdjGo" style="flex:1 1 0;">Reservice</button>'
+    + '<div class="btn-row" style="flex-wrap:nowrap;"><button type="button" class="btn btn-primary" id="rdjGo" style="flex:1 1 0;">Reschedule</button>'
     + '<button type="button" class="btn btn-ghost" id="rdjCancel" style="flex:1 1 0;">Cancel</button></div></div>';
   overlay.querySelector('p').textContent = (job.title || jobKindLabel(job.kind))
     + (move ? ' moves to the route for the day and technician you pick.'
@@ -3567,8 +3567,8 @@ function pickReserviceTech(customer){
       + '<div class="field"><label>Date</label><input type="date" data-date data-nopast></div>'
       + (admin ? '<div class="field"><label>Technician</label><select></select></div>' : '')
       + '<div class="field" id="rsvRpHost" style="display:none;"></div>'
-      + '<div class="btn-row" style="margin-top:6px;"><button type="button" class="btn btn-ghost" data-no>Cancel</button><button type="button" class="btn btn-primary" data-go>Reservice</button></div>';
-    box.querySelector('h3').textContent = 'Reservice ' + (customer.name || '');
+      + '<div class="btn-row" style="margin-top:6px;"><button type="button" class="btn btn-ghost" data-no>Cancel</button><button type="button" class="btn btn-primary" data-go>Reschedule</button></div>';
+    box.querySelector('h3').textContent = 'Reschedule ' + (customer.name || '');
     const dateEl = box.querySelector('[data-date]');
     dateEl.value = todayDateStr();
     const sel = box.querySelector('select');

@@ -583,10 +583,12 @@ function vjParseDay(text, from){
     if(!sl[3] && vjIso(d) < today) d = new Date(y + 1, +sl[1] - 1, +sl[2], 12);
     if(d.getMonth() === +sl[1] - 1) return vjIso(d);
   }
+  // A weekday on its own is that day this week (Sunday to Saturday); "next Tuesday" or "Tuesday of next week" is the
+  // same day in the following week (Dec 14)
   const wi = VJ_WEEKDAYS.findIndex(w => new RegExp('\\b' + w + '\\b').test(t));
   if(wi !== -1){
-    let add = (wi - base.getDay() + 7) % 7; if(add === 0) add = 7;
-    return vjAddDays(today, add);
+    const nextWk = new RegExp('\\bnext\\s+' + VJ_WEEKDAYS[wi] + '\\b').test(t) || /\bnext\s+week\b/.test(t);
+    return vjAddDays(vjAddDays(today, -base.getDay()), (nextWk ? 7 : 0) + wi);
   }
   const ord = /\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/.exec(t);
   if(ord){
@@ -602,7 +604,7 @@ function vjParseDay(text, from){
 // Every day said, in the order said: "move the job on December 21st ... put it on the 24th of December" (Dec 13)
 function vjAllDays(text){
   const t = vjNorm(text), mons = VJ_MONTHS.map(m => m.slice(0, 3)).join('|');
-  const re = new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:' + mons + ')[a-z]*\\b|\\b(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b', 'g');
+  const re = new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:' + mons + ')[a-z]*\\b|\\b(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:(?:next|this)\\s+)?(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b', 'g');
   const out = []; let m;
   while((m = re.exec(t))){ const d = vjParseDay(m[0]); if(d) out.push(d); }
   return out;
@@ -697,7 +699,7 @@ function vjParseLines(text){
       if(common && score > bestScore){ best = x; bestScore = score; }
     });
     if(best && bestScore >= 0.5) out.push({description: best.name, qty: qty, price: best.price == null ? '' : best.price});
-    else out.push({description: piece.replace(/^(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\s+/i, '').trim(), qty: qty, price: ''});
+    // Anything that is not a product or service on the list is left out, not added as text (Dec 14)
   });
   return out;
 }
@@ -724,10 +726,11 @@ function vjParseSaid(text){
       const pr = vjNameParts(c);
       [vjCustName(c), String(c.name || '').replace(',', ' ')].forEach(n => { if(n.trim()) rest = rest.replace(new RegExp('\\b' + esc(n.trim()).replace(/\s+/g, '\\s+') + '\\b', 'ig'), ' '); });
       if(pr.sur && pr.given) rest = rest.replace(new RegExp('\\b' + esc(pr.given) + '\\s+' + esc(pr.sur) + '\\b|\\b' + esc(pr.sur) + '\\s+' + esc(pr.given) + '\\b', 'ig'), ' ');
-      else if(pr.sur) rest = rest.replace(new RegExp('\\b' + esc(pr.sur) + '\\b', 'ig'), ' ');
+      // The surname alone ("for Ortiz", "Ortiz's", "Mr. Ortiz") is how a customer is usually said (Dec 14)
+      if(pr.sur) rest = rest.replace(new RegExp('(?:\\b(?:mr|mrs|ms|miss|dr)\\.?\\s+)?\\b' + esc(pr.sur) + "\\b(?:['\u2019]s)?", 'ig'), ' ');
     });
     rest = rest.replace(/\b(?:for|to|with)\s+[a-z]+(?:\s+[a-z]+)?\s*(?=,|$|\bdetails?\b|\bnotes?\b)/ig, ' ');
-    rest = rest.replace(/\b(?:on|for)?\s*(?:next\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|today|tomorrow)\b/ig, ' ');
+    rest = vjStripDays(rest);
     rest = rest.replace(/\b(?:every|until|till|through)\b.*?(?=,|\bdetails?\b|\bnotes?\b|$)/ig, ' ');
     const field = out.job === 'Work order' ? 'notes' : 'details';
     const split = /\b(?:details?|notes?)\b[:,]?\s*/i.exec(rest);
@@ -743,6 +746,15 @@ function vjParseSaid(text){
     if(out.job === 'Clean & refill' && main && !tail) out.details = noteMicTidy(main);
   }
   return out;
+}
+
+// The day said is the day of the job, not part of what the job says: "on December 18th", "the 18th of December",
+// "12/18", "next Tuesday", "tomorrow" come out of the task or line text (Dec 14)
+function vjStripDays(text){
+  const mons = VJ_MONTHS.map(m => m.slice(0, 3)).join('|');
+  const lead = '(?:\\b(?:on|for|by|due|this|next|the)\\s+)*';
+  const re = new RegExp(lead + '(?:\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:' + mons + ')[a-z]*\\b|\\b(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b)', 'ig');
+  return String(text || '').replace(/\b(?:of\s+)?(?:next|this)\s+week\b/ig, ' ').replace(re, ' ').replace(/\s+/g, ' ');
 }
 
 function vjOpenSaid(text, noChange){
@@ -989,7 +1001,7 @@ function vjChangeOpen(text, ch){
   const onDay = ch.from ? list.filter(e => e.iso === ch.from) : [];
   const others = onDay.length ? [] : list.slice();
   if(ch.from){ list.length = 0; onDay.forEach(e => list.push(e)); }
-  vjState.chg = {others: others, fromDay: ch.from, mode: ch.mode, said: text, customers: ch.customers, kind: ch.kind, list: list, pick: -1, day: ch.mode === 'move' ? ch.day : '', tech: '', techSet: false, refillEdit: '', lf: null, sayDay: ch.from};
+  vjState.chg = {others: others, fromDay: ch.from, mode: ch.mode, said: text, customers: ch.customers, kind: ch.kind, list: list, pick: list.length === 1 ? 0 : -1, day: ch.mode === 'move' ? ch.day : '', tech: '', techSet: false, refillEdit: '', lf: null, sayDay: ch.from};
   vjChgDraw();
 }
 
