@@ -422,14 +422,24 @@ function vjProductPicker(i){
   const o = vjBox(vjHead('Add a line item') + '<div class="vc-tabs" id="vcTabs"></div><input type="text" id="vcSearch" class="vc-search" placeholder="Search" autocomplete="off"><div class="vc-list vc-scroll" id="vcCl"></div>' + vjFoot());
   o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
   const draw = ()=>{
-    const q = o.querySelector('#vcSearch').value.trim().toLowerCase();
+    const qRaw = o.querySelector('#vcSearch').value.trim(), q = qRaw.toLowerCase();
     o.querySelector('#vcTabs').innerHTML = TABS.map(t => '<button type="button" data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '<small>' + all.filter(p => p.category === t[0]).length + '</small></button>').join('');
     o.querySelectorAll('#vcTabs button').forEach(b => b.onclick = ()=>{ tab = vjState.tab = b.dataset.t; draw(); });
     // Searching looks in every tab; otherwise just the one showing
     const list = all.filter(p => (q ? true : p.category === tab) && String(p.name).toLowerCase().includes(q)).slice(0, 80);
-    o.querySelector('#vcCl').innerHTML = list.map(p => '<button type="button" data-n="' + all.indexOf(p) + '">' + acalEsc(p.name) + '<small>' + (q && p.category ? (TABS.find(t => t[0] === p.category) || [0, ''])[1] + ' \u00b7 ' : '') + (p.price === '' || p.price == null ? 'No price' : vjMoney(p.price)) + '</small></button>').join('')
+    const listHtml = list.map(p => '<button type="button" data-n="' + all.indexOf(p) + '">' + acalEsc(p.name) + '<small>' + (q && p.category ? (TABS.find(t => t[0] === p.category) || [0, ''])[1] + ' \u00b7 ' : '') + (p.price === '' || p.price == null ? 'No price' : vjMoney(p.price)) + '</small></button>').join('')
       || '<p class="vc-line" style="text-align:center;margin:10px 0;">' + (q ? 'No match' : 'Nothing in ' + TABS.find(t => t[0] === tab)[1] + ' yet') + '</p>';
+    // Typed something that is not on the list: it can still go on the line as it was typed (Dec 14)
+    const anyway = q && !all.some(p => String(p.name).trim().toLowerCase() === q)
+      ? '<button type="button" data-add="1" style="border-style:dashed;">Add \u201c' + acalEsc(qRaw) + '\u201d anyway<small>Not on your list, added as typed</small></button>' : '';
+    o.querySelector('#vcCl').innerHTML = anyway + (anyway && !list.length ? '' : listHtml);
     o.querySelectorAll('#vcCl button').forEach(b => b.onclick = ()=>{
+      if(b.dataset.add){
+        const typed = qRaw.replace(/\s+/g, ' ');
+        if(i < 0) st.Lines.push({description: typed, qty: 1, price: ''}); else { st.Lines[i].description = typed; st.Lines[i].price = ''; }
+        vjSummary(null);
+        return;
+      }
       const p = all[+b.dataset.n];
       if(i < 0) st.Lines.push({description: p.name, qty: 1, price: p.price == null ? '' : p.price});
       else { st.Lines[i].description = p.name; st.Lines[i].price = p.price == null ? '' : p.price; }
