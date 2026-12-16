@@ -2331,6 +2331,7 @@ async function acalFetchOffice(force){
         const list = x.kind === 'filter_group' ? fg : x.kind === 'drain_entry' ? dc : null;
         if(!list) return;
         const i = list.findIndex(y => y && String(y.id) === x.id);
+        if(x.item._deleted){ if(i !== -1) list.splice(i, 1); return; }
         if(i === -1) list.push(x.item); else list[i] = x.item;
       });
       acalOffice.filterGroups = fg;
@@ -2400,20 +2401,37 @@ async function acalPushOffice(kind, item, isNew, queue){
   }catch(e){ if(queue){ try{ acalQueueRecord(kind, item); return true; }catch(e2){} } return false; }
 }
 
+// A day picked on the calendar with jobs on it: its list is brought into view (Dec 16). One that fills the screen
+// goes to the top; a shorter one only as far as it needs to show whole.
+function acalShowDay(){
+  try{
+    const el = document.getElementById('acalDay');
+    if(!el) return;
+    const on = acalOnDays()[acalSel];
+    if(!on || !Object.keys(on).some(k => Array.isArray(on[k]) && on[k].length)) return;
+    el.style.scrollMarginTop = '8px';
+    const tall = el.getBoundingClientRect().height >= window.innerHeight * 0.7;
+    el.scrollIntoView({behavior: 'smooth', block: tall ? 'start' : 'nearest'});
+  }catch(e){ weirProblem('acalShowDay', e); }
+}
+
 // Take a pool drain off the calendar from the app (Nov 2): its calendar entry
 // goes at the office, its drains on the route that aren't done come off, and
 // so does its Clean & refill visit
 async function acalTakeOffDrain(r, iso){
   const e = r.entry;
   if(e){
+    // Off the calendar on this phone first; the office hears when there is signal (Dec 16)
+    if(Array.isArray(acalOffice.drainCalendar)) acalOffice.drainCalendar = acalOffice.drainCalendar.filter(x => !(x && x.id === e.id));
+    let sentOk = false;
     try{
       const res = await fieldAuthed('/rest/v1/rpc/push_record_fields', {
         method: 'POST',
         body: JSON.stringify({p_kind: 'drain_entry', p_id: String(e.id), p_changes: {_deleted: {t: new Date().toISOString(), v: true}}, p_base: null})
       });
-      if(!(res && res.ok && res.body && res.body.result)) return false;
-    }catch(err){ return false; }
-    if(Array.isArray(acalOffice.drainCalendar)) acalOffice.drainCalendar = acalOffice.drainCalendar.filter(x => !(x && x.id === e.id));
+      sentOk = !!(res && res.ok && res.body && res.body.result);
+    }catch(err){ sentOk = false; }
+    if(!sentOk) acalQueueRecord('drain_entry', {id: String(e.id), _deleted: true});
   }
   // Its drains on the route
   const ids = e ? Object.keys(e.pushed || {}).map(k => e.pushed[k]).concat(e.pushedId ? [e.pushedId] : []) : [];
@@ -2977,6 +2995,7 @@ function acalDraw(){
     cell.addEventListener('click', ()=>{
       if(Date.now() - acalSwipedAt < 500) return;   // the tap a swipe leaves behind
       acalSel = acalSel === iso ? '' : iso; acalJobMenu = false; acalDraw();
+      if(acalSel) acalShowDay();
     });
     grid.appendChild(cell);
   }

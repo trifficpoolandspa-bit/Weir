@@ -479,7 +479,7 @@ function vjListenOnce(cb, onStop){
   if(s.rec){ try{ s.rec.abort(); }catch(e){} }
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const rec = new Rec();
-  // Keep listening until 5 seconds of silence (the browser alone would stop after about 1-2)
+  // Keep listening until 2 seconds of silence (the browser alone would stop after about 1-2)
   rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
   let got = '', prev = '', quiet = null, done = false, restarts = 0;
   const bump = ()=>{ clearTimeout(quiet); quiet = setTimeout(()=>{ done = true; try{ rec.stop(); }catch(e){} }, VJ_SILENCE_MS); };
@@ -576,6 +576,23 @@ function vjParseJob(text){
 }
 
 // The date said, or '' if none. A weekday is the next one coming (not today).
+// A date said that has just gone by (within about six weeks) is that date, not the same date next year or next
+// month: "the 14th of December" on the 16th is the 14th (Dec 16)
+// The year when one is said: "next December" in December is next year's; "next year"; a 4-digit year
+function vjSaidYear(t, monthIdx, base){
+  const cy = base.getFullYear(), cm = base.getMonth();
+  const m3 = VJ_MONTHS[monthIdx].slice(0, 3);
+  const ym = /\b(20\d\d)\b/.exec(t); if(ym) return +ym[1];
+  if(new RegExp('\\bnext\\s+' + m3).test(t)) return monthIdx <= cm ? cy + 1 : cy;
+  if(new RegExp('\\bthis\\s+' + m3).test(t)) return cy;
+  if(/\bnext\s+year\b/.test(t)) return cy + 1;
+  return 0;
+}
+
+function vjRecentPast(iso, today){
+  return (new Date(today + 'T12:00:00') - new Date(iso + 'T12:00:00')) / 86400000 <= 45;
+}
+
 function vjParseDay(text, from){
   const t = vjNorm(text);
   const today = from || todayDateStr();
@@ -583,25 +600,27 @@ function vjParseDay(text, from){
   if(/\btoday\b/.test(t)) return today;
   if(/\btomorrow\b/.test(t)) return vjAddDays(today, 1);
   // "the 24th of December", "24 december" (Dec 13)
-  const df = VJ_MONTHS.findIndex(m => new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + m.slice(0, 3) + '[a-z]*\\b').test(t));
+  const df = VJ_MONTHS.findIndex(m => new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:(?:next|this)\\s+)?' + m.slice(0, 3) + '[a-z]*\\b').test(t));
   if(df !== -1){
-    const day = +new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + VJ_MONTHS[df].slice(0, 3) + '[a-z]*\\b').exec(t)[1];
-    let d = new Date(base.getFullYear(), df, day, 12);
-    if(vjIso(d) < today) d = new Date(base.getFullYear() + 1, df, day, 12);
+    const day = +new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:(?:next|this)\\s+)?' + VJ_MONTHS[df].slice(0, 3) + '[a-z]*\\b').exec(t)[1];
+    const fy = vjSaidYear(t, df, base);
+    let d = new Date(fy || base.getFullYear(), df, day, 12);
+    if(!fy && vjIso(d) < today && !vjRecentPast(vjIso(d), today)) d = new Date(base.getFullYear() + 1, df, day, 12);
     if(d.getMonth() === df) return vjIso(d);
   }
-  const mi = VJ_MONTHS.findIndex(m => new RegExp('\\b' + m.slice(0, 3) + '[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b').test(t));
+  const mi = VJ_MONTHS.findIndex(m => new RegExp('\\b(?:(?:next|this)\\s+)?' + m.slice(0, 3) + '[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b').test(t));
   if(mi !== -1){
     const day = +new RegExp('\\b' + VJ_MONTHS[mi].slice(0, 3) + '[a-z]*\\.?\\s+(\\d{1,2})').exec(t)[1];
-    let y = base.getFullYear(); let d = new Date(y, mi, day, 12);
-    if(vjIso(d) < today) d = new Date(y + 1, mi, day, 12);
+    const fy = vjSaidYear(t, mi, base);
+    let y = fy || base.getFullYear(); let d = new Date(y, mi, day, 12);
+    if(!fy && vjIso(d) < today && !vjRecentPast(vjIso(d), today)) d = new Date(y + 1, mi, day, 12);
     if(d.getMonth() === mi) return vjIso(d);
   }
   const sl = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(t);
   if(sl){
     let y = sl[3] ? +sl[3] : base.getFullYear(); if(y < 100) y += 2000;
     let d = new Date(y, +sl[1] - 1, +sl[2], 12);
-    if(!sl[3] && vjIso(d) < today) d = new Date(y + 1, +sl[1] - 1, +sl[2], 12);
+    if(!sl[3] && vjIso(d) < today && !vjRecentPast(vjIso(d), today)) d = new Date(y + 1, +sl[1] - 1, +sl[2], 12);
     if(d.getMonth() === +sl[1] - 1) return vjIso(d);
   }
   // A weekday on its own is that day this week (Sunday to Saturday); "next Tuesday" or "Tuesday of next week" is the
@@ -616,7 +635,7 @@ function vjParseDay(text, from){
     const day = +ord[1];
     for(let i = 0; i < 3; i++){
       const d = new Date(base.getFullYear(), base.getMonth() + i, day, 12);
-      if(d.getDate() === day && vjIso(d) >= today) return vjIso(d);
+      if(d.getDate() === day) return vjIso(d);   // no month said: this month, even if it has gone by (Dec 16)
     }
   }
   return '';
@@ -625,7 +644,7 @@ function vjParseDay(text, from){
 // Every day said, in the order said: "move the job on December 21st ... put it on the 24th of December" (Dec 13)
 function vjAllDays(text){
   const t = vjNorm(text), mons = VJ_MONTHS.map(m => m.slice(0, 3)).join('|');
-  const re = new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:' + mons + ')[a-z]*\\b|\\b(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:(?:next|this)\\s+)?(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b', 'g');
+  const re = new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:(?:next|this)\\s+)?(?:' + mons + ')[a-z]*(?:\\s+20\\d\\d)?\\b|\\b(?:(?:next|this)\\s+)?(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:(?:next|this)\\s+)?(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b', 'g');
   const out = []; let m;
   while((m = re.exec(t))){ const d = vjParseDay(m[0]); if(d) out.push(d); }
   return out;
@@ -637,6 +656,37 @@ function vjNameParts(c){
   if(raw.indexOf(',') !== -1){ const [a, b] = raw.split(',', 2); return {sur: vjNorm(a), given: vjNorm(b).split(' ')[0] || ''}; }
   const w = vjNorm(raw).split(' ').filter(Boolean);
   return {sur: w.length > 1 ? w[w.length - 1] : '', given: w[0] || ''};
+}
+
+// The name said, one or two words: what follows "for", "customer", "named" or "called", leaving out job words,
+// days and the like (Dec 16)
+function vjNameWords(text){
+  const stop = ' a an the on at in to by of and or with that this next tomorrow today check clean replace fix repair inspect test install drain service call pick drop bring change look see do make add create schedule new task work order filter pool refill salt chlorine heater pump filter leak cleaning details detail notes note every until till through ';
+  const t = String(text || '').toLowerCase().replace(/[^a-z'\-,\s]/g, ' ');
+  const m = /\b(?:for|customer|named|called)\s+([a-z][a-z'-]*)(?:\s+([a-z][a-z'-]*))?/.exec(t);
+  if(!m) return [];
+  const bad = w => !w || stop.indexOf(' ' + w + ' ') !== -1 || VJ_WEEKDAYS.concat(VJ_MONTHS).some(d => d.indexOf(w) === 0 && w.length >= 3);
+  const out = [];
+  if(!bad(m[1]) && !vjMatchTech(m[1], true)) out.push(m[1]); else return [];
+  if(m[2] && !bad(m[2])) out.push(m[2]);
+  return out;
+}
+function vjWordHits(c, w){
+  const pr = vjNameParts(c), k = vjSound(w);
+  const same = x => !!x && (x === w || (k.length >= 3 && vjSound(x) === k));
+  return {g: same(pr.given), s: same(pr.sur)};
+}
+// Two names said and no customer has both, but some have one: those are what it understood
+function vjPartialNames(text){
+  const words = vjNameWords(text);
+  if(words.length < 2) return [];
+  const list = awcCustomers();
+  const hit = list.map(c => {
+    const a = vjWordHits(c, words[0]), b = vjWordHits(c, words[1]);
+    return {c, both: (a.g && b.s) || (a.s && b.g), any: a.g || a.s || b.g || b.s};
+  });
+  if(hit.some(x => x.both)) return [];
+  return hit.filter(x => x.any).map(x => x.c.id);
 }
 
 // ids of the customers named. A full name, or first and last; only a last name
@@ -660,6 +710,8 @@ function vjMatchCustomers(text){
   // A longer name swallows a shorter one that sits inside it ("Ann Chan" in "Joann Chan")
   full.forEach(x => { if(!found.some(f => f.len > x.len && vjNorm(f.c.name).indexOf(vjNorm(x.c.name)) !== -1)) found.push(x); });
   if(found.length) return found.map(x => x.c.id);
+  // Two names said and only one of them fits: not a match, it is asked about (Dec 16)
+  if(vjPartialNames(text).length) return [];
   const last = scored.filter(x => x.score === 1);
   return last.length === 1 ? [last[0].c.id] : [];
 }
@@ -687,7 +739,9 @@ function vjMatchAmbig(text){
   });
   Object.keys(full).forEach(k => { if(full[k].length > 1) groups.push(full[k]); });
   if(!anyFull) Object.keys(last).forEach(k => { if(last[k].length > 1) groups.push(last[k]); });
-  if(!anyFull && !Object.keys(last).length){
+  const partial = (!anyFull && !groups.length) ? vjPartialNames(text) : [];
+  if(!anyFull && !Object.keys(last).length || (partial.length && !anyFull)){
+    if(partial.length) return {groups, similar: [], partial};
     const tech = {}; vjTechs().forEach(x => String(x.name || '').split(' ').forEach(w => { tech[vjNorm(w)] = 1; }));
     const skip = ' create make add schedule new work order task filter clean pool drain refill tomorrow today next week this for the and with on to at please customer ';
     const words = vjNorm(text).split(' ').filter(w => w.length >= 3 && skip.indexOf(' ' + w + ' ') === -1 && !tech[w] && !/^\d/.test(w) && !VJ_WEEKDAYS.concat(VJ_MONTHS).some(d => d.indexOf(w) === 0));
@@ -700,7 +754,7 @@ function vjMatchAmbig(text){
       });
     }
   }
-  return {groups, similar};
+  return {groups, similar, partial: []};
 }
 
 // A technician said by name. all=true: also returns null for "none found"
@@ -820,7 +874,7 @@ function vjParseSaid(text, forced){
     main = main.replace(/^[\s,.:-]+|[\s,.:-]+$/g, '').replace(/\s+/g, ' ');
     if(out.job === 'Task') out.title = main ? main.charAt(0).toUpperCase() + main.slice(1) : '';
     if(out.job === 'Work order') out.lines = main ? vjParseLines(main) : [];
-    out[field] = tail.trim() ? noteMicTidy(tail.trim()) : '';
+    if(field !== 'notes') out[field] = tail.trim() ? noteMicTidy(tail.trim()) : '';
     if(out.job === 'Clean & refill' && main && !tail) out.details = noteMicTidy(main);
   }
   return out;
@@ -831,7 +885,7 @@ function vjParseSaid(text, forced){
 function vjStripDays(text){
   const mons = VJ_MONTHS.map(m => m.slice(0, 3)).join('|');
   const lead = '(?:\\b(?:on|for|by|due|this|next|the)\\s+)*';
-  const re = new RegExp(lead + '(?:\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:' + mons + ')[a-z]*\\b|\\b(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b)', 'ig');
+  const re = new RegExp(lead + '(?:\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:(?:next|this)\\s+)?(?:' + mons + ')[a-z]*(?:\\s+20\\d\\d)?\\b|\\b(?:(?:next|this)\\s+)?(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b)', 'ig');
   return String(text || '').replace(/\b(?:of\s+)?(?:next|this)\s+week\b/ig, ' ').replace(re, ' ').replace(/\s+/g, ' ');
 }
 
@@ -840,7 +894,7 @@ function vjAskWhich(text, asks, picked){
   const a = asks[picked.length];
   const c1 = a.ids.map(id => acalCust(id)).filter(Boolean);
   const body = vjHead('Which customer?')
-    + '<p class="vc-line">' + (a.similar ? 'Heard “' + acalEsc(text) + '”. These sound close:' : 'You said “' + acalEsc(text) + '”. More than one customer fits:') + '</p>'
+    + '<p class="vc-line">' + (a.partial ? 'You said “' + acalEsc(text) + '”. Only part of the name matches these:' : a.similar ? 'Heard “' + acalEsc(text) + '”. These sound close:' : 'You said “' + acalEsc(text) + '”. More than one customer fits:') + '</p>'
     + '<div class="vc-list vc-scroll" id="vcCl">' + c1.map(c => '<button type="button" data-v="' + acalEsc(c.id) + '">' + acalEsc(vjCustName(c)) + '<small>' + acalEsc((c.address || 'No address on file') + (c.technicianId ? ' · ' + acalTechName(c.technicianId) : '')) + '</small></button>').join('')
     + (a.similar ? '<button type="button" data-v="">None of these<small>Carry on without a customer</small></button>' : '') + '</div>'
     + '<div class="btn-row" style="display:flex;margin-top:14px;"><button class="btn btn-ghost" type="button" id="vcCancel">Cancel</button></div>';
@@ -858,10 +912,10 @@ function vjOpenSaid(text, noChange, picked, asks){
   let forced;
   if(!picked){
     const am = vjMatchAmbig(text);
-    const list = am.groups.map(g => ({ids: g})).concat(am.similar.length ? [{ids: am.similar, similar: true}] : []);
+    const list = am.groups.map(g => ({ids: g})).concat(am.partial && am.partial.length ? [{ids: am.partial, similar: true, partial: true}] : []).concat(am.similar.length ? [{ids: am.similar, similar: true}] : []);
     if(list.length){ vjAskWhich(text, list, []); return; }
   } else {
-    const tied = []; asks.forEach(a => { if(!a.similar) a.ids.forEach(id => tied.push(id)); });
+    const tied = []; asks.forEach(a => { if(!a.similar || a.partial) a.ids.forEach(id => tied.push(id)); });
     forced = vjMatchCustomers(text).filter(id => tied.indexOf(id) === -1);
     picked.forEach(id => { if(id && forced.indexOf(id) === -1) forced.push(id); });
   }
@@ -880,7 +934,7 @@ function vjOpenSaid(text, noChange, picked, asks){
   if(p.until && st.Until !== undefined && st.RepeatKey !== 'none') st.Until = p.until;
   if(p.title) st.Title = p.title;
   if(p.details) st.Details = p.details;
-  if(p.notes) st.Notes = p.notes;
+  // The voice never fills in Notes: only its own microphone or typing does (Dec 16)
   if(p.lines.length && st.Lines) st.Lines = p.lines;
   if(!p.job) showToast('Didn’t catch the job — choose it below');
   vjSummary(null);
@@ -1066,17 +1120,35 @@ function vjRouteDraw(){
 // ----- changing and deleting jobs already on the calendar (Dec 13) -----
 
 // Every job from today on, as the calendar day window builds it: its day, kind, customer, move settings and bin
-function vjJobsUpcoming(){
+function vjJobsUpcoming(withPast){
   const keepSel = acalSel, keepTech = acalTech, keepMenu = acalJobMenu;
   const out = [];
   try{
     acalTech = ''; acalJobMenu = false;
     const by = acalOnDays(), today = todayDateStr();
     acalReg = out;
-    Object.keys(by).filter(d => d >= today).sort().forEach(d=>{ acalSel = d; try{ acalDayWindow(by[d]); }catch(e){ weirProblem('vjJobsUpcoming', e); } });
+    Object.keys(by).filter(d => withPast || d >= today).sort().forEach(d=>{ acalSel = d; try{ acalDayWindow(by[d]); }catch(e){ weirProblem('vjJobsUpcoming', e); } });
   }catch(e){ weirProblem('vjJobsUpcoming', e); }
   acalReg = null; acalSel = keepSel; acalTech = keepTech; acalJobMenu = keepMenu;
-  return out;
+  // Today and ahead first, in date order; days that have gone by after them, latest first (a delete can reach them)
+  const t0 = todayDateStr();
+  return out.filter(e => e.iso >= t0).sort((a, b) => a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0).concat(out.filter(e => e.iso < t0).sort((a, b) => a.iso < b.iso ? 1 : a.iso > b.iso ? -1 : 0));
+}
+
+// A day of the month said with no month at all ("to the 10th"): its number, else 0
+function vjBareDay(s){
+  const x = vjNorm(s);
+  if(/\b(?:today|tomorrow|next|this|week|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.test(x)) return 0;
+  if(VJ_MONTHS.some(m => new RegExp('\\b' + m.slice(0, 3)).test(x))) return 0;
+  const m = /\b(\d{1,2})(?:st|nd|rd|th)?\b/.exec(x);
+  return m && Number(m[1]) >= 1 && Number(m[1]) <= 31 ? Number(m[1]) : 0;
+}
+// That day of next month, for a job taken from a day that has gone by (Dec 16)
+function vjNextMonthDay(n){
+  const t = todayDateStr(); let y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7)) + 1;
+  if(m > 12){ m = 1; y++; }
+  const last = new Date(y, m, 0).getDate();
+  return y + '-' + String(m).padStart(2, '0') + '-' + String(Math.min(n, last)).padStart(2, '0');
 }
 
 function vjParseChange(text){
@@ -1093,20 +1165,28 @@ function vjParseChange(text){
   const days = vjAllDays(raw);
   let day = days.length ? days[days.length - 1] : '', from = days.length > 1 ? days[0] : '';
   const toIdx = t.lastIndexOf(' to '); if(days.length < 2 && toIdx !== -1){ const d2 = vjParseDay(t.slice(toIdx + 4)); if(d2) day = d2; }
+  // A job from a day that has gone by, moved to a bare day of the month: that day of next month
+  let bareTo = 0;
+  if(!del && toIdx !== -1 && days.length < 3){ bareTo = vjBareDay(t.slice(toIdx + 4)); if(bareTo && from && from < todayDateStr()) day = vjNextMonthDay(bareTo); }
   if(!del && !mv){
     const has = vjJobsUpcoming().some(e => customers.indexOf(e.cid) !== -1 && (!kind || e.kind === kind));
     if(!has || !day) return null;
   }
-  return {mode: del ? 'delete' : 'move', customers: customers, kind: kind, day: del ? '' : day, from: del ? (days[0] || '') : from};
+  return {mode: del ? 'delete' : 'move', customers: customers, kind: kind, day: del ? '' : day, from: del ? (days[0] || '') : from, bareTo: bareTo};
 }
 
 function vjChangeOpen(text, ch){
-  const all = vjJobsUpcoming();
+  // Taking a job off or moving it works on any day, ones that have gone by too (Dec 16)
+  const all = vjJobsUpcoming(true);
   const list = all.filter(e => (!ch.customers.length || ch.customers.indexOf(e.cid) !== -1) && (!ch.kind || e.kind === ch.kind) && (ch.mode === 'delete' ? !!e.bin : !!e.move));
   // The job's own day, when said, narrows the choice to the jobs on that day
+  // No day said for a move: the jobs ahead, unless only ones from days gone by are there
+  if(ch.mode === 'move' && !ch.from){ const ahead = list.filter(e => e.iso >= todayDateStr()); if(ahead.length){ list.length = 0; ahead.forEach(e => list.push(e)); } }
   const onDay = ch.from ? list.filter(e => e.iso === ch.from) : [];
   const others = onDay.length ? [] : list.slice();
   if(ch.from){ list.length = 0; onDay.forEach(e => list.push(e)); }
+  // Only jobs from days gone by to choose from, and a bare day said: it means next month
+  if(ch.mode === 'move' && ch.bareTo && list.length && list.every(e => e.iso < todayDateStr())) ch = Object.assign({}, ch, {day: vjNextMonthDay(ch.bareTo)});
   vjState.chg = {others: others, fromDay: ch.from, mode: ch.mode, said: text, customers: ch.customers, kind: ch.kind, list: list, pick: list.length === 1 ? 0 : -1, day: ch.mode === 'move' ? ch.day : '', tech: '', techSet: false, refillEdit: '', lf: null, sayDay: ch.from};
   vjChgDraw();
 }

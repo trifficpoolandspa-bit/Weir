@@ -76,6 +76,7 @@ function acalExtraWindow(name, current, onSave){
 
 function acalDayWindow(on){
   const iso = acalSel;
+  const seenKeys = {}, winKeys = []; let lastKey = '';
   const sheet = document.createElement('div');
   sheet.id = 'acalDay';
   sheet.style.cssText = 'position:relative;margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:12px;background:#fff;box-shadow:0 -4px 16px rgba(19,78,74,.08);';
@@ -94,8 +95,22 @@ function acalDayWindow(on){
   close.style.cssText = 'flex:0 0 auto;width:34px;height:34px;padding:0;border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:var(--muted);border-radius:8px;';
   close.textContent = '\u00d7';
   close.addEventListener('click', ()=>{ acalSel = ''; acalJobMenu = false; acalDraw(); });
-  top.appendChild(h); if(iso >= todayDateStr()) top.appendChild(add); top.appendChild(close);   // no + Job on a past day (Nov 14)
+  if(!Array.isArray(acalReg) && acalPickedIso !== iso){ acalPicked = {}; acalPickedIso = iso; }
+  const selAll = document.createElement('button');
+  selAll.type = 'button'; selAll.id = 'acalSelAll'; selAll.className = 'btn btn-ghost'; selAll.style.cssText = 'width:auto;flex:0 0 auto;padding:7px 12px;font-size:13px;';
+  selAll.textContent = 'Select all';
+  selAll.addEventListener('click', e=>{
+    e.stopPropagation();
+    const all = winKeys.length && winKeys.every(k => acalPicked[k]);
+    winKeys.forEach(k => { if(all) delete acalPicked[k]; else acalPicked[k] = true; });
+    acalPickPaint(sheet);
+  });
+  top.appendChild(h); top.appendChild(selAll); if(iso >= todayDateStr()) top.appendChild(add); top.appendChild(close);   // no + Job on a past day (Nov 14)
   sheet.appendChild(top);
+  const pickBar = document.createElement('div');
+  pickBar.id = 'acalPickBar';
+  sheet.appendChild(pickBar);
+  sheet.__winKeys = winKeys;
   if(acalJobMenu){
     const menu = document.createElement('div');
     menu.id = 'acalJobMenu';
@@ -119,6 +134,7 @@ function acalDayWindow(on){
     sheet.appendChild(p);
     return sheet;
   }
+  setTimeout(()=>{ try{ acalPickPaint(sheet); }catch(e){} }, 0);
   const badge = (k, extra)=>{
     const d = document.createElement('div');
     d.style.cssText = 'display:flex;align-items:center;gap:8px;margin:14px 0 4px;';
@@ -204,6 +220,8 @@ function acalDayWindow(on){
       r.appendChild(low);
     }
     sheet.appendChild(r);
+    if(lastKey && !Array.isArray(acalReg)){ acalPickWire(r, lastKey, sheet); }
+    lastKey = '';
     return r;
   };
   const techText = id=>{ const s = document.createElement('span'); s.style.cssText = 'font-size:11.5px;color:var(--muted);width:84px;text-align:right;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; s.textContent = acalTechName(id); return s; };
@@ -240,7 +258,10 @@ function acalDayWindow(on){
   };
   // Saying "move" or "delete" in the calendar voice (Dec 13): while acalReg is a list, each job's move
   // settings and bin are noted here so the voice window can use them
-  const regAdd = (kind, cid, move, bin, tech)=>{ if(Array.isArray(acalReg) && cid && ((move && move._opts) || bin)) acalReg.push({kind: kind, cid: String(cid), iso: iso, move: (move && move._opts) || null, bin: bin || null, tech: String(tech || (move && move._opts && move._opts.techId) || '')}); };
+  const regAdd = (kind, cid, move, bin, tech)=>{
+    lastKey = '';
+    if(cid && ((move && move._opts) || bin)){ const b = iso + '|' + kind + '|' + cid; seenKeys[b] = (seenKeys[b] || 0) + 1; lastKey = b + '|' + seenKeys[b]; winKeys.push(lastKey); }
+    if(Array.isArray(acalReg) && cid && ((move && move._opts) || bin)) acalReg.push({key: lastKey, kind: kind, cid: String(cid), iso: iso, move: (move && move._opts) || null, bin: bin || null, tech: String(tech || (move && move._opts && move._opts.techId) || '')}); };
   on.fc.forEach(g=>{
     const fcTagExtra = g.solo ? '' : g.name + (g.tech ? ' · ' + acalTechName(g.tech) : '');
     g.rows.forEach(r => {
@@ -263,7 +284,7 @@ function acalDayWindow(on){
           const ng = JSON.parse(JSON.stringify(grp));
           ng.customerIds = (ng.customerIds || []).filter(id => id !== r.cid);
           ['custTech', 'custExtra', 'custPhoto', 'custEmail', 'custPlace', 'custHold'].forEach(k=>{ if(ng[k]) delete ng[k][r.cid]; });
-          if(!(await acalPushOffice('filter_group', ng))){ showToast('Couldn\u2019t reach the office \u2014 try again with a connection'); return; }
+          if(!(await acalPushOffice('filter_group', ng, false, true))){ showToast('Couldn\u2019t reach the office \u2014 try again with a connection'); return; }
           grp.customerIds = ng.customerIds;
         }
         const sch = lsGet('scheduledFilterCleans') || [];
@@ -3120,4 +3141,99 @@ function reportTypeLabel(type){
   }
   if(type === 'spa') return 'Spa';
   return 'Pool';
+}
+
+
+// ----- picking several jobs on a day (Dec 16): press and hold a job, tap others, then Reschedule all or Delete all -----
+function acalPickWire(r, key, sheet){
+  r.dataset.jobKey = key;
+  let timer = 0, sx = 0, sy = 0, fired = false;
+  const stop = ()=>{ if(timer){ clearTimeout(timer); timer = 0; } };
+  const inControl = e => !!(e.target && e.target.closest && e.target.closest('button,select,input,textarea,a'));
+  r.addEventListener('pointerdown', e=>{
+    fired = false;
+    if(inControl(e)) return;
+    sx = e.clientX; sy = e.clientY; stop();
+    timer = setTimeout(()=>{ timer = 0; fired = true; try{ if(navigator.vibrate) navigator.vibrate(15); }catch(x){} acalPickToggle(key, sheet); }, 500);
+  });
+  r.addEventListener('pointermove', e=>{ if(timer && (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10)) stop(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => r.addEventListener(n, stop));
+  r.addEventListener('contextmenu', e=>{ if(fired || Object.keys(acalPicked).length) e.preventDefault(); });
+  r.addEventListener('click', e=>{
+    if(fired){ fired = false; e.stopPropagation(); return; }
+    if(Object.keys(acalPicked).length && !inControl(e)){ e.stopPropagation(); acalPickToggle(key, sheet); }
+  });
+  r.style.userSelect = 'none'; r.style.webkitUserSelect = 'none'; r.style.webkitTouchCallout = 'none';
+}
+function acalPickToggle(key, sheet){
+  if(acalPicked[key]) delete acalPicked[key]; else acalPicked[key] = true;
+  acalPickPaint(sheet);
+}
+// Colors the picked rows, sets the Select all label and draws the bar with what can be done to them
+function acalPickPaint(sheet){
+  if(!sheet) return;
+  const keys = sheet.__winKeys || [], n = keys.filter(k => acalPicked[k]).length;
+  sheet.querySelectorAll('[data-job-key]').forEach(r=>{
+    const on = !!acalPicked[r.dataset.jobKey];
+    r.style.background = on ? 'var(--teal-soft,rgba(14,116,120,.12))' : '';
+    r.style.boxShadow = on ? 'inset 3px 0 0 var(--gold,#c9a227)' : '';
+  });
+  const sa = sheet.querySelector('#acalSelAll');
+  if(sa) sa.textContent = keys.length && n === keys.length ? 'Clear all' : 'Select all';
+  const bar = sheet.querySelector('#acalPickBar');
+  if(!bar) return;
+  bar.innerHTML = '';
+  if(!n) return;
+  bar.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0 2px;padding:8px 10px;border-radius:10px;background:var(--teal-soft,rgba(14,116,120,.12));';
+  const lab = document.createElement('b'); lab.style.cssText = 'flex:1;font-size:13px;'; lab.textContent = n + ' selected';
+  const mk = (txt, fn, danger)=>{ const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost'; b.style.cssText = 'width:auto;flex:0 0 auto;padding:6px 10px;font-size:13px;' + (danger ? 'color:var(--rust);' : ''); b.textContent = txt; b.addEventListener('click', e=>{ e.stopPropagation(); fn(); }); return b; };
+  bar.appendChild(lab);
+  bar.appendChild(mk('Reschedule all', ()=>acalPickMove(sheet)));
+  bar.appendChild(mk('Take off all', ()=>acalPickDelete(sheet), true));
+  bar.appendChild(mk('Clear', ()=>{ acalPicked = {}; acalPickPaint(sheet); }));
+}
+// The picked jobs as the calendar day window builds them (each with its move settings and bin)
+function acalPickedEntries(){
+  return vjJobsUpcoming(true).filter(e => e.key && acalPicked[e.key]);
+}
+async function acalPickDelete(sheet){
+  const list = acalPickedEntries().filter(e => e.bin);
+  if(!list.length){ showToast('Nothing to delete'); return; }
+  const when = new Date(acalSel + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'});
+  const ok = await confirmDialog('Take ' + list.length + (list.length === 1 ? ' job' : ' jobs') + ' off ' + when + '? They come off the routes too.', 'Take off all');
+  if(!ok) return;
+  acalPicked = {};
+  for(const e of list){
+    acalAutoYes = true;
+    try{ e.bin.click(); }catch(err){ weirProblem('acalPickDelete', err); }
+    acalAutoYes = false;
+    await new Promise(res => setTimeout(res, 30));
+  }
+  acalDraw();
+  showToast(list.length === 1 ? 'Taken off' : list.length + ' jobs taken off');
+}
+function acalPickMove(sheet){
+  const list = acalPickedEntries().filter(e => e.move);
+  if(!list.length){ showToast('Nothing to reschedule'); return; }
+  const o = document.createElement('div');
+  o.className = 'confirm-overlay'; o.id = 'acalPickMoveWin';
+  const tom = typeof weirAddDaysISO === 'function' ? weirAddDaysISO(acalSel, 1) : acalSel;
+  o.innerHTML = '<div class="confirm-box"><p>Move ' + list.length + (list.length === 1 ? ' job' : ' jobs') + ' to which day?</p><input type="date" id="acalPickDay" value="' + tom + '" style="width:100%;margin:0 0 14px;padding:10px;font-size:15px;border:1px solid var(--line);border-radius:10px;"><div class="btn-row"><button class="btn btn-ghost" id="acalPickNo">Cancel</button><button class="btn btn-primary" id="acalPickYes">Move all</button></div></div>';
+  document.body.appendChild(o);
+  o.addEventListener('click', e=>{ if(e.target === o) o.remove(); });
+  o.querySelector('#acalPickNo').addEventListener('click', ()=>o.remove());
+  o.querySelector('#acalPickYes').addEventListener('click', async ()=>{
+    const to = o.querySelector('#acalPickDay').value;
+    if(!to){ showToast('Pick a day'); return; }
+    o.remove();
+    let bad = 0;
+    for(const e of list){
+      let moved = false;
+      try{ moved = (await e.move.onMove(to, e.tech || e.move.techId || '', undefined)) !== false; }catch(err){ console.warn('move failed', err); }
+      if(!moved) bad++;
+    }
+    acalPicked = {};
+    acalDraw();
+    showToast(bad ? (list.length - bad) + ' moved, ' + bad + ' couldn’t be' : (list.length === 1 ? 'Moved' : list.length + ' jobs moved'));
+  });
 }
