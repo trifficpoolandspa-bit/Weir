@@ -1422,7 +1422,7 @@ function attachTouchReorder(handle, item, container, itemSelector, onReorder, op
       .map(el => el.dataset.reorderKey).filter(k => k !== undefined);
     // Only report a change if the order actually differs
     if(keys.length && onReorder && keys.join('\u0000') !== orderAtLift.join('\u0000')){
-      onReorder(keys);
+      onReorder(keys, item);
     }
   }
 
@@ -3923,15 +3923,28 @@ function websiteOrderForDay(day){
 
 // The route list uses the same smooth reordering as everything else, so the
 // feel is identical wherever a list can be rearranged.
+// True when the row dragged is a job (work order, task, filter clean, drain) that isn't part of a repeating series
+function routeMovedJobIsOneOff(row){
+  const key = row && row.dataset ? String(row.dataset.reorderKey || '') : '';
+  if(key.indexOf('job:') !== 0) return false;
+  const job = (window.__mselJobs || {})[key.slice(4)];
+  if(job && job.kind === 'task'){
+    const t = (lsGet('tasks') || []).find(x => x && String(x.id) === String(job.id));
+    if(t && (t.seriesId || t.everyWeeks > 0 || t.everyDays > 0)) return false;
+  }
+  return true;
+}
+
 function attachTouchDrag(handle, row, container){
-  attachTouchReorder(handle, row, container, '.cust-row, .route-job', (ids)=>{
+  attachTouchReorder(handle, row, container, '.cust-row, .route-job', (ids, moved)=>{
     if(!ids.length) return;
     // Shown for today straight away; the bar then asks: Just today keeps it on
     // this phone for today, Every week makes it the company's route order (the
     // website's route scheduling), and the undo puts it back
     fieldRouteOrder[orderKey(selectedHomeDay, isoForDay(selectedHomeDay))] = ids;
     saveFieldRouteOrder();
-    showOrderBanner(ids);
+    // Moving a job that doesn't repeat is only ever for that day: no question (Dec 15)
+    if(routeMovedJobIsOneOff(moved)) hideOrderBanner(); else showOrderBanner(ids);
     // A customer's task and work order rows follow them to their new place
     if(document.querySelector('#homeCustomerList .route-job')) renderHomeList();
   });

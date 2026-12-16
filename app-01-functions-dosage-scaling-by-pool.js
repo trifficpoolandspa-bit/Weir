@@ -3507,6 +3507,7 @@ async function fieldSync(){
     // Tasks and work orders made or removed here by the office, and the setup
     // that goes with them (saved tasks, the work order number)
     await pushSetupQueue();
+    try{ if(typeof acalFlushQueuedRecords === 'function') await acalFlushQueuedRecords(); }catch(e){ weirProblem('acalFlushQueuedRecords', e); }
     const office = await pushOfficeWork(state);
     saveFieldSyncState(state);
     if(!office.ok){ result.reason = office.offline ? 'offline' : 'push-failed'; state.lastTrouble = 'a task or work order made here could not be sent'; saveFieldSyncState(state); setTimeout(fieldRenderSyncCard, 0); return result; }

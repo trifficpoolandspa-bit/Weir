@@ -2325,6 +2325,14 @@ async function acalFetchOffice(force){
         const item = Object.assign({}, r.data, {id: r.data.id || r.id});
         if(r.kind === 'filter_group') fg.push(item); else if(r.kind === 'drain_entry') dc.push(item);
       });
+      // Added here with no signal and not sent yet: still on the calendar
+      (lsGet('officeRecordsToSend') || []).forEach(x=>{
+        if(!x || !x.item) return;
+        const list = x.kind === 'filter_group' ? fg : x.kind === 'drain_entry' ? dc : null;
+        if(!list) return;
+        const i = list.findIndex(y => y && String(y.id) === x.id);
+        if(i === -1) list.push(x.item); else list[i] = x.item;
+      });
       acalOffice.filterGroups = fg;
       acalOffice.drainCalendar = dc;
       if(acalMode === 'calendar') acalDraw();
@@ -2336,7 +2344,34 @@ async function acalFetchOffice(force){
 
 // A filter group or drain day changed here (Oct 26): straight to the server,
 // as the website keeps them. Needs signal; false if it didn't go.
-async function acalPushOffice(kind, item, isNew){
+// With queue set (adding a job, Dec 15), no signal isn't a failure: the record is kept on this phone and goes
+// to the office with the next sync, and the job is on the calendar and the route straight away.
+function acalQueueRecord(kind, item){
+  const q = (lsGet('officeRecordsToSend') || []).filter(x => !(x && x.kind === kind && x.id === String(item.id)));
+  q.push({kind: kind, id: String(item.id), item: JSON.parse(JSON.stringify(item)), at: new Date().toISOString()});
+  lsSet('officeRecordsToSend', q);
+}
+
+// Sends what was added with no signal. Each goes as it was made; stops at the first that can't go.
+async function acalFlushQueuedRecords(){
+  let q = lsGet('officeRecordsToSend') || [];
+  let sent = 0;
+  for(const x of q.slice()){
+    try{
+      const flat = syncExplode(x.item), changes = {};
+      Object.keys(flat).forEach(f=>{ changes[f] = {t: x.at, v: flat[f]}; });
+      const res = await fieldAuthed('/rest/v1/rpc/push_record_fields', {method: 'POST', body: JSON.stringify({p_kind: x.kind, p_id: x.id, p_changes: changes, p_base: null})});
+      if(res && res.ok && res.body && res.body.result){ sent++; }
+      else if(res && !res.offline && res.status && res.status !== 0 && (res.status === 400 || res.status === 403)){ /* refused: drop it */ }
+      else return {ok: false, sent};
+      q = (lsGet('officeRecordsToSend') || []).filter(y => !(y && y.kind === x.kind && y.id === x.id && y.at === x.at));
+      lsSet('officeRecordsToSend', q);
+    }catch(e){ return {ok: false, sent}; }
+  }
+  return {ok: true, sent};
+}
+
+async function acalPushOffice(kind, item, isNew, queue){
   try{
     // A drain day changed here that was already at the office (Nov 14): first make
     // sure it is still there. The server counts any new edit to a deleted day as
@@ -2344,7 +2379,7 @@ async function acalPushOffice(kind, item, isNew){
     // send one.
     if(kind === 'drain_entry' && !isNew){
       const ok = await acalFetchOffice(true);
-      if(!ok) return false;
+      if(!ok){ if(queue){ acalQueueRecord(kind, item); return true; } return false; }
       if(!(acalOffice.drainCalendar || []).some(x => x && String(x.id) === String(item.id))){
         try{ showToast('That drain was taken off at the office'); }catch(e){}
         try{ acalDraw(); }catch(e){}
@@ -2359,8 +2394,10 @@ async function acalPushOffice(kind, item, isNew){
       method: 'POST',
       body: JSON.stringify({p_kind: kind, p_id: String(item.id), p_changes: changes, p_base: null})
     });
-    return !!(res && res.ok && res.body && res.body.result);
-  }catch(e){ return false; }
+    if(res && res.ok && res.body && res.body.result) return true;
+    if(queue && (!res || res.offline || res.status === 0)){ acalQueueRecord(kind, item); return true; }
+    return false;
+  }catch(e){ if(queue){ try{ acalQueueRecord(kind, item); return true; }catch(e2){} } return false; }
 }
 
 // Take a pool drain off the calendar from the app (Nov 2): its calendar entry
@@ -2560,8 +2597,7 @@ function acalAddFcPd(kind, iso){
     if(tech) giveNameOnlyTech(picked.map(id => acalCust(id)), tech);
     go.disabled = true; go.textContent = 'Adding\u2026';
     // The office's latest first, so nothing it just changed is lost
-    const fresh = await acalFetchOffice(true);
-    if(!fresh){ go.disabled = false; go.textContent = 'Add to route'; showToast('This needs signal \u2014 try again when you have some'); return; }
+    await acalFetchOffice(true);   // no signal is fine: it goes to the office with the next sync (Dec 15)
     const photo = box.querySelector('[data-photo]').checked;
     const place = rp.value();
     const ok = isFc ? await acalAddFilterCleans(iso, picked, tech, photo, box.querySelector('[data-email]').checked, place)
@@ -2604,7 +2640,7 @@ async function acalAddFilterCleans(iso, ids, tech, photo, email, placeAfter){
     g.finalized = true;
     g.scheduledAt = new Date().toISOString();
   }
-  if(!(await acalPushOffice('filter_group', g))) return false;
+  if(!(await acalPushOffice('filter_group', g, isNew, true))) return false;
   if(isNew) groups.push(g); else groups.splice(groups.findIndex(x => x && x.id === g.id), 1, g);
   acalOffice.filterGroups = groups;
   // Each one's filter clean on its technician's route, as the website makes it
@@ -2690,7 +2726,7 @@ async function acalAddDrains(iso, ids, tech, photo, placeAfter, email, ov){
     });
   }
   const knownIds = new Set(cal.map(x => x && x.id));
-  for(const e of entries){ if(!(await acalPushOffice('drain_entry', e, !knownIds.has(e.id)))) return false; }
+  for(const e of entries){ if(!(await acalPushOffice('drain_entry', e, !knownIds.has(e.id), true))) return false; }
   if(refillTasks.length || refillGone.length){
     let list = lsGet('tasks') || [];
     refillGone.forEach(t => { list = list.filter(x => x !== t && x.id !== t.id); queueOfficeWork('task', t.id, true); });

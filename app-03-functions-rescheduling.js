@@ -1424,7 +1424,7 @@ function askJobSkipReason(customer, job){
     overlay.appendChild(box);
     document.body.appendChild(overlay);
     const text = box.querySelector('textarea');
-    setTimeout(()=> text.focus(), 60);
+    // Not focused on opening (Dec 15): the keyboard stays down until the note is tapped
     const done = r => { overlay.remove(); resolve(r); };
     let photoData = null;
     {

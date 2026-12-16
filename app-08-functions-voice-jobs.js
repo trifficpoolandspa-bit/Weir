@@ -432,7 +432,9 @@ function vjProductPicker(i){
     // Typed something that is not on the list: it can still go on the line as it was typed (Dec 14)
     const anyway = q && !all.some(p => String(p.name).trim().toLowerCase() === q)
       ? '<button type="button" data-add="1" style="border-style:dashed;">Add \u201c' + acalEsc(qRaw) + '\u201d anyway<small>Not on your list, added as typed</small></button>' : '';
-    o.querySelector('#vcCl').innerHTML = anyway + (anyway && !list.length ? '' : listHtml);
+    const cust = q ? vjLooksLikeCustomer(qRaw) : null;
+    const warn = cust ? '<p class="vc-line" style="color:var(--rust,#B8492E);margin:6px 0;">\u201c' + acalEsc(qRaw) + '\u201d looks like a customer\u2019s name (' + acalEsc(vjCustName(cust)) + '), not a line item.</p>' : '';
+    o.querySelector('#vcCl').innerHTML = warn + anyway + (anyway && !list.length ? '' : listHtml);
     o.querySelectorAll('#vcCl button').forEach(b => b.onclick = ()=>{
       if(b.dataset.add){
         const typed = qRaw.replace(/\s+/g, ' ');
@@ -477,17 +479,26 @@ function vjListenOnce(cb, onStop){
   if(s.rec){ try{ s.rec.abort(); }catch(e){} }
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const rec = new Rec();
-  rec.continuous = false; rec.interimResults = false; rec.lang = 'en-US';
-  let got = '';
+  // Keep listening until 5 seconds of silence (the browser alone would stop after about 1-2)
+  rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
+  let got = '', prev = '', quiet = null, done = false, restarts = 0;
+  const bump = ()=>{ clearTimeout(quiet); quiet = setTimeout(()=>{ done = true; try{ rec.stop(); }catch(e){} }, VJ_SILENCE_MS); };
+  rec.onstart = bump;
   rec.onresult = e=>{
-    for(let i = e.resultIndex; i < e.results.length; i++){ if(e.results[i].isFinal) got += ' ' + String(e.results[i][0].transcript || ''); }
+    bump();
+    let t = '';
+    for(let i = 0; i < e.results.length; i++){ if(e.results[i].isFinal) t += ' ' + String(e.results[i][0].transcript || ''); }
+    got = prev + t;
   };
   rec.onerror = e=>{
     const err = e && e.error;
-    if(err === 'not-allowed' || err === 'service-not-allowed') showToast('Allow the microphone for Weir to use voice entry');
+    if(err === 'not-allowed' || err === 'service-not-allowed'){ done = true; showToast('Allow the microphone for Weir to use voice entry'); }
   };
   rec.onend = ()=>{
-    if(s.token !== mine) return;
+    if(s.token !== mine){ clearTimeout(quiet); return; }
+    // The browser can end a session on its own before the 5 seconds are up: carry on
+    if(!done && restarts < 6){ restarts++; const keep = got; try{ rec.start(); prev = keep; return; }catch(e){} }
+    clearTimeout(quiet);
     s.rec = null;
     const text = got.trim();
     if(text) cb(text); else { showToast('Didn’t hear anything'); if(onStop) onStop(); }
@@ -653,6 +664,45 @@ function vjMatchCustomers(text){
   return last.length === 1 ? [last[0].c.id] : [];
 }
 
+// Names that could mean more than one customer: two customers with the same name, a last name shared by
+// several, or a word that only sounds like a name. Each group is asked about (Dec 15)
+function vjSound(w){
+  w = String(w || '').toLowerCase().replace(/[^a-z]/g, '');
+  if(w.length < 3) return '';
+  w = w.replace(/ph/g, 'f').replace(/gh/g, '').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/x/g, 'ks').replace(/[hw]/g, '');
+  const k = w.charAt(0) + w.slice(1).replace(/[aeiouy]/g, '');
+  return k.replace(/(.)\1+/g, '$1');
+}
+function vjMatchAmbig(text){
+  const t = ' ' + vjNorm(text) + ' ';
+  const list = awcCustomers();
+  const groups = [], similar = [];
+  const full = {}, last = {};
+  let anyFull = false;
+  list.forEach(c => {
+    const nm = vjNorm(c.name), dn = vjNorm(vjCustName(c)), pr = vjNameParts(c);
+    const isFull = (nm && t.indexOf(' ' + nm + ' ') !== -1) || (dn && t.indexOf(' ' + dn + ' ') !== -1) || (pr.sur && pr.given && t.indexOf(' ' + pr.given + ' ') !== -1 && t.indexOf(' ' + pr.sur + ' ') !== -1);
+    if(isFull){ anyFull = true; (full[nm] = full[nm] || []).push(c.id); }
+    else if(pr.sur && t.indexOf(' ' + pr.sur + ' ') !== -1) (last[pr.sur] = last[pr.sur] || []).push(c.id);
+  });
+  Object.keys(full).forEach(k => { if(full[k].length > 1) groups.push(full[k]); });
+  if(!anyFull) Object.keys(last).forEach(k => { if(last[k].length > 1) groups.push(last[k]); });
+  if(!anyFull && !Object.keys(last).length){
+    const tech = {}; vjTechs().forEach(x => String(x.name || '').split(' ').forEach(w => { tech[vjNorm(w)] = 1; }));
+    const skip = ' create make add schedule new work order task filter clean pool drain refill tomorrow today next week this for the and with on to at please customer ';
+    const words = vjNorm(text).split(' ').filter(w => w.length >= 3 && skip.indexOf(' ' + w + ' ') === -1 && !tech[w] && !/^\d/.test(w) && !VJ_WEEKDAYS.concat(VJ_MONTHS).some(d => d.indexOf(w) === 0));
+    const keys = words.map(vjSound).filter(k => k.length >= 3);
+    if(keys.length){
+      list.forEach(c => {
+        const pr = vjNameParts(c);
+        const names = [pr.sur, pr.given].filter(Boolean).map(vjSound);
+        if(names.some(k => k.length >= 3 && keys.indexOf(k) !== -1)) similar.push(c.id);
+      });
+    }
+  }
+  return {groups, similar};
+}
+
 // A technician said by name. all=true: also returns null for "none found"
 function vjMatchTech(text, strict){
   const t = ' ' + vjNorm(text) + ' ';
@@ -689,6 +739,23 @@ function vjParseCleaning(text){
 }
 
 // Line items said: "two filter cartridges, one hour of labor and a heater igniter"
+// Is this text a customer's name rather than something to put on a line? Whole text only, and never when it
+// is exactly a product on the list (Dec 16)
+function vjLooksLikeCustomer(text){
+  const words = vjNorm(text).split(' ').filter(w => w.length > 1 && w !== 'mr' && w !== 'mrs' && w !== 'ms' && w !== 'dr');
+  if(!words.length || words.length > 3) return null;
+  const typed = vjNorm(text);
+  if((lsGet('productsServices') || []).some(x => x && vjNorm(x.name) === typed)) return null;
+  const keys = words.map(vjSound);
+  return awcCustomers().find(c => {
+    const pr = vjNameParts(c);
+    const toks = [pr.given, pr.sur].filter(Boolean).map(vjNorm);
+    if(!toks.length) return false;
+    if(words.every(w => toks.indexOf(w) !== -1)) return true;
+    return words.length === 1 && keys[0].length >= 3 && toks.some(x => vjSound(x) === keys[0]);
+  }) || null;
+}
+
 function vjParseLines(text){
   const nums = {a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10};
   const prods = (lsGet('productsServices') || []).filter(p => p && p.name);
@@ -699,6 +766,7 @@ function vjParseLines(text){
     if(m){ qty = nums[m[1]] || parseFloat(m[1]) || 1; p = m[2]; }
     p = p.replace(/^(hours?|hrs?)\s+(of\s+)?/, 'labor ').replace(/\bof\b/g, ' ').replace(/\s+/g, ' ').trim();
     if(!p) return;
+    if(vjLooksLikeCustomer(p)) return;   // a customer's name is never a line item
     const stem = w => w.replace(/(es|s)$/, '');
     const pt = p.split(' ').map(stem);
     let best = null, bestScore = 0;
@@ -715,9 +783,9 @@ function vjParseLines(text){
 }
 
 // Everything said at once in the bar. Never guesses: what isn't understood stays blank.
-function vjParseSaid(text){
+function vjParseSaid(text, forced){
   const raw = String(text || '').trim();
-  const out = {job: vjParseJob(raw), customers: vjMatchCustomers(raw), day: vjParseDay(raw), tech: '', repeat: null, until: '', title: '', details: '', notes: '', lines: [], cleaning: null};
+  const out = {job: vjParseJob(raw), customers: forced || vjMatchCustomers(raw), day: vjParseDay(raw), tech: '', repeat: null, until: '', title: '', details: '', notes: '', lines: [], cleaning: null};
   // A technician follows "for", "to", "with" or "technician"
   const afterFor = [];
   const re = /\b(?:for|to|with|technician|assigned to|assign to)\s+([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?)/ig; let mm;
@@ -767,10 +835,37 @@ function vjStripDays(text){
   return String(text || '').replace(/\b(?:of\s+)?(?:next|this)\s+week\b/ig, ' ').replace(re, ' ').replace(/\s+/g, ' ');
 }
 
-function vjOpenSaid(text, noChange){
+// Which of several customers did you mean? Asks one group at a time, then carries on (Dec 15)
+function vjAskWhich(text, asks, picked){
+  const a = asks[picked.length];
+  const c1 = a.ids.map(id => acalCust(id)).filter(Boolean);
+  const body = vjHead('Which customer?')
+    + '<p class="vc-line">' + (a.similar ? 'Heard “' + acalEsc(text) + '”. These sound close:' : 'You said “' + acalEsc(text) + '”. More than one customer fits:') + '</p>'
+    + '<div class="vc-list vc-scroll" id="vcCl">' + c1.map(c => '<button type="button" data-v="' + acalEsc(c.id) + '">' + acalEsc(vjCustName(c)) + '<small>' + acalEsc((c.address || 'No address on file') + (c.technicianId ? ' · ' + acalTechName(c.technicianId) : '')) + '</small></button>').join('')
+    + (a.similar ? '<button type="button" data-v="">None of these<small>Carry on without a customer</small></button>' : '') + '</div>'
+    + '<div class="btn-row" style="display:flex;margin-top:14px;"><button class="btn btn-ghost" type="button" id="vcCancel">Cancel</button></div>';
+  const o = vjBox(body);
+  o.querySelector('#vcCancel').onclick = ()=> o.remove();
+  o.querySelectorAll('#vcCl button').forEach(b => b.onclick = ()=>{
+    const next = picked.concat([b.dataset.v]);
+    if(next.length < asks.length) vjAskWhich(text, asks, next); else vjOpenSaid(text, true, next, asks);
+  });
+}
+
+function vjOpenSaid(text, noChange, picked, asks){
   // "Move Chuck's drain to the 14th" / "delete Chuck's drain": an upcoming job already there (Dec 13)
   if(!noChange){ const ch = vjParseChange(text); if(ch) return vjChangeOpen(text, ch); }
-  const p = vjParseSaid(text);
+  let forced;
+  if(!picked){
+    const am = vjMatchAmbig(text);
+    const list = am.groups.map(g => ({ids: g})).concat(am.similar.length ? [{ids: am.similar, similar: true}] : []);
+    if(list.length){ vjAskWhich(text, list, []); return; }
+  } else {
+    const tied = []; asks.forEach(a => { if(!a.similar) a.ids.forEach(id => tied.push(id)); });
+    forced = vjMatchCustomers(text).filter(id => tied.indexOf(id) === -1);
+    picked.forEach(id => { if(id && forced.indexOf(id) === -1) forced.push(id); });
+  }
+  const p = vjParseSaid(text, forced);
   const prev = {Day: p.day, Technician: p.tech, Customers: p.customers, Customer: p.customers[0] || ''};
   let st = vjInit(p.job || '', prev);
   vjState.rp = null; vjState.st = st; vjState.said = text; vjState.manual = false; vjState.spoken = null; vjState.lf = null; vjState.fillMsg = '';
@@ -816,8 +911,7 @@ async function vjCreate(o){
       if(noTech.length) return fail((noTech.length === 1 ? vjCustName(acalCust(noTech[0])) + ' has' : 'Some have') + ' no technician of their own. Choose one.');
       if(tech) giveNameOnlyTech(ids.map(id => acalCust(id)), tech);
       // The office's latest first, so nothing it just changed is lost
-      const fresh = await acalFetchOffice(true);
-      if(!fresh) return fail('This needs signal — try again when you have some');
+      await acalFetchOffice(true);   // no signal is fine: it goes to the office with the next sync (Dec 15)
       const ok = st.Job === 'Filter clean'
         ? await acalAddFilterCleans(iso, ids, tech, !!st.Photo, !!st.Email, place)
         : await acalAddDrains(iso, ids, tech, !!st.Photo, place, !!st.Email, st.ovTouched || st.LeaveEmpty ? {overnight: !!st.Overnight && !st.LeaveEmpty, cleanDays: Number(st.Days) || 1, leaveEmpty: !!st.LeaveEmpty} : null);
@@ -991,8 +1085,10 @@ function vjParseChange(text){
   const del = VJ_DEL_RE.test(t), mv = VJ_MOVE_RE.test(t), soft = VJ_SOFT_RE.test(t);
   if(!del && !mv && !soft) return null;
   const customers = vjMatchCustomers(raw);
-  if(!customers.length) return null;
   const kind = vjParseJob(raw);
+  // No customer named ("delete the filter clean on the 18th"): a move or delete still looks at that kind of job, on that
+  // day when one was said, and fills the customer in when only one is there (Dec 15)
+  if(!customers.length && ((!del && !mv) || (!kind && !vjAllDays(raw).length))) return null;
   // Two days: the job's own day, then the day to put it on; one day is the day to put it on (or, for a delete, the job's day)
   const days = vjAllDays(raw);
   let day = days.length ? days[days.length - 1] : '', from = days.length > 1 ? days[0] : '';
@@ -1006,7 +1102,7 @@ function vjParseChange(text){
 
 function vjChangeOpen(text, ch){
   const all = vjJobsUpcoming();
-  const list = all.filter(e => ch.customers.indexOf(e.cid) !== -1 && (!ch.kind || e.kind === ch.kind) && (ch.mode === 'delete' ? !!e.bin : !!e.move));
+  const list = all.filter(e => (!ch.customers.length || ch.customers.indexOf(e.cid) !== -1) && (!ch.kind || e.kind === ch.kind) && (ch.mode === 'delete' ? !!e.bin : !!e.move));
   // The job's own day, when said, narrows the choice to the jobs on that day
   const onDay = ch.from ? list.filter(e => e.iso === ch.from) : [];
   const others = onDay.length ? [] : list.slice();
@@ -1018,7 +1114,12 @@ function vjChangeOpen(text, ch){
 function vjChgJob(){ const c = vjState.chg; return c && c.pick >= 0 ? c.list[c.pick] : null; }
 function vjChgTech(){ const c = vjState.chg, e = vjChgJob(); return c.techSet ? c.tech : (e ? String(e.tech || '') : ''); }
 function vjChgRefill(){ const c = vjState.chg, e = vjChgJob(); if(!e || c.mode !== 'move' || !e.move.refill || !c.day) return ''; return c.refillEdit || vjAddDays(c.day, e.move.refill.gap); }
-function vjChgCustName(id){ return vjCustName(acalCust(id)); }
+function vjChgCustName(id){
+  const c = acalCust(id), n = vjCustName(c);
+  // Two customers with one name: tell them apart by address
+  const dup = awcCustomers().filter(x => vjNorm(x.name) === vjNorm(c && c.name)).length > 1;
+  return dup && c && c.address ? n + ' (' + c.address + ')' : n;
+}
 function vjChgReady(){
   const c = vjState.chg, e = vjChgJob(); if(!e) return false;
   if(c.mode === 'delete') return true;
@@ -1029,20 +1130,20 @@ function vjChgReady(){
 
 function vjChgDraw(){
   const c = vjState.chg, e = vjChgJob(), del = c.mode === 'delete';
-  const many = c.customers.length > 1;
+  const many = c.customers.length !== 1;
   const row = (k, html, opts)=> '<div class="vc-row' + (c.lf === k ? ' listening' : '') + '" data-k="' + k + '"><button type="button" class="vc-val"' + (opts && opts.fixed ? ' disabled style="cursor:default;"' : '') + '><span class="vc-k">' + k + '</span><span class="vc-v' + (opts && opts.empty && c.lf !== k ? ' vc-empty' : '') + '">'
     + (c.lf === k ? 'Listening…' : html) + '</span>' + (opts && opts.fixed ? '' : '<span class="vc-chev">›</span>') + '</button>' + (opts && opts.mic ? '<button type="button" class="vc-mic" title="Say it" aria-label="Say ' + k + '">' + VJ_MIC + '</button>' : '') + '</div>';
   const strike = s => '<s style="color:var(--muted);font-weight:400;margin-left:8px;">' + acalEsc(s) + '</s>';
   let body = '';
   if(!c.list.length){
     body = '<h2 style="margin:0 0 4px;font-size:17px;">No upcoming job found</h2><p class="vc-line">You said: “' + acalEsc(c.said) + '”</p>'
-      + '<p class="vc-line" style="font-size:14px;color:var(--ink);">Nothing coming up' + (c.kind ? ' (' + acalEsc(c.kind.toLowerCase()) + ')' : '') + (c.fromDay ? ' on ' + acalEsc(vjDayLabel(c.fromDay)) : '') + ' for ' + acalEsc(c.customers.map(vjChgCustName).join(', ')) + '.</p>'
+      + '<p class="vc-line" style="font-size:14px;color:var(--ink);">Nothing coming up' + (c.kind ? ' (' + acalEsc(c.kind.toLowerCase()) + ')' : '') + (c.fromDay ? ' on ' + acalEsc(vjDayLabel(c.fromDay)) : '') + (c.customers.length ? ' for ' + acalEsc(c.customers.map(vjChgCustName).join(', ')) : '') + '.</p>'
       + '<div class="btn-row" style="display:flex;"><button class="btn btn-ghost" type="button" id="vcCancel">Close</button>'
       + (c.others && c.others.length ? '<button class="btn btn-primary" type="button" id="vcOtherDays">Show their other days</button>' : '<button class="btn btn-primary" type="button" id="vcMakeNew">Create a job instead</button>') + '</div>';
   } else {
-    const cust = e ? vjChgCustName(e.cid) : c.customers.map(vjChgCustName).join(' / ');
+    const cust = e ? vjChgCustName(e.cid) : (c.customers.length ? c.customers.map(vjChgCustName).join(' / ') : 'Choose…');
     body = '<h2 style="margin:0 0 4px;font-size:17px;">' + (del ? 'Delete this job?' : 'Change this job?') + '</h2><p class="vc-line">You said: “' + acalEsc(c.said) + '”</p><div class="vc-rows">'
-      + row('Customer', acalEsc(cust), {fixed: true})
+      + row('Customer', acalEsc(cust), {fixed: true, empty: !e})
       + row('Job', e ? acalEsc(e.kind + ' · ' + vjDayLabel(e.iso)) : 'Choose…', {empty: !e})
       + (del ? (e ? row('Day', acalEsc(vjDayLabel(e.iso)), {fixed: true}) + row('Technician', acalEsc(vjTechName(e.tech) || 'None'), {fixed: true}) : '')
         : row('Day', c.day ? acalEsc(vjDayLabel(c.day)) + (e ? strike(vjDayLabel(e.iso)) : '') : 'Choose…', {empty: !c.day, mic: true})
@@ -1111,7 +1212,7 @@ function vjChgSay(k){
 }
 
 function vjChgPickJob(){
-  const c = vjState.chg, many = c.customers.length > 1;
+  const c = vjState.chg, many = c.customers.length !== 1;
   const o = vjBox(vjHead('Which job?') + '<div class="vc-list vc-scroll">' + c.list.map((e, i) => '<button type="button" data-i="' + i + '" class="' + (c.pick === i ? 'on' : '') + '">' + acalEsc(e.kind + ' · ' + vjDayLabel(e.iso))
     + '<small>' + acalEsc((many ? vjChgCustName(e.cid) + ' · ' : '') + (vjTechName(e.tech) || 'No technician') + (c.sayDay && e.iso === c.sayDay ? ' · the day you said' : '')) + '</small></button>').join('') + '</div>' + vjFoot());
   o.querySelector('#vcBack').onclick = ()=> vjChgDraw();
