@@ -310,9 +310,27 @@ function vjPicker(k){
       o.querySelector('#vcCl').innerHTML = (st.Job === 'Task' && 'no customer'.includes(q) ? '<button type="button" class="' + (st.Customer === 'none' ? 'on' : '') + '" data-v="none">No customer<small>A task on its own</small></button>' : '')
         + list.map(c => '<button type="button" class="' + (String(st.Customer) === String(c.id) ? 'on' : '') + '" data-v="' + acalEsc(c.id) + '">' + acalEsc(vjCustName(c)) + '<small>' + acalEsc((c.address || 'No address on file') + (c.technicianId ? ' · ' + acalTechName(c.technicianId) : '')) + '</small></button>').join('');
       o.querySelectorAll('#vcCl button').forEach(b => b.onclick = ()=> vjBack('Customer', b.dataset.v));
+      vjNewCustomerRows(o.querySelector('#vcCl'), q ? o.querySelector('#vcSearch').value : '', c => vjBack('Customer', c.id));
     };
     o.querySelector('#vcSearch').oninput = draw; draw();
   }
+}
+
+// Someone not on the customer list (Dec 16): typed in the customer search, then either added to the customers or used
+// for this one job. One added to the customers is flagged so the website's Alerts say their details are still to fill in.
+function vjNewCustomerRows(listEl, typed, onAdded){
+  try{
+    if(!listEl || !String(typed || '').trim() || typeof jobNameOnlyRow !== 'function') return;
+    const row = jobNameOnlyRow(typed, (name, keep)=>{
+      const c = addNameOnlyCustomer(name, keep);
+      const st = vjState.st;
+      if(st && (st.Job === 'Pool drain' || st.Job === 'Filter clean')) c.hasPool = true;
+      if(keep){ c.needsInfo = true; c.addedFromApp = new Date().toISOString(); }
+      try{ saveCustomers(); }catch(e){ weirProblem('vjNewCustomerRows', e); }
+      onAdded(c);
+    }, 'padding:10px 12px;cursor:pointer;border-top:1px solid var(--line);font-size:13px;', true);
+    if(row) listEl.appendChild(row);
+  }catch(e){ weirProblem('vjNewCustomerRows', e); }
 }
 
 function vjPickCustomers(){
@@ -330,6 +348,7 @@ function vjPickCustomers(){
       st.Customers = st.Customers.indexOf(id) !== -1 ? st.Customers.filter(x => x !== id) : st.Customers.concat(id);
       vjOvSyncOn(st); draw();
     });
+    vjNewCustomerRows(o.querySelector('#vcCl'), o.querySelector('#vcSearch').value, c => { st.Customers = st.Customers.concat(c.id); vjOvSyncOn(st); draw(); });
   };
   o.querySelector('#vcSearch').oninput = draw; draw();
   o.querySelector('#vcBack').onclick = ()=> vjSummary(null);
@@ -766,6 +785,27 @@ function vjMatchTech(text, strict){
   return strict ? null : '';
 }
 
+// A technician's first or last name, or one that sounds like it, anywhere in what was said; a word that belongs to a
+// customer named in it doesn't count. '' when none or more than one.
+function vjTechAnywhere(text, customerIds){
+  const words = vjNorm(String(text || '').replace(/['\u2019]s\b/gi, '')).split(' ').filter(Boolean);
+  const own = {};
+  (customerIds || []).forEach(id => { const c = acalCust(id); if(c) vjNorm(c.name || '').split(' ').forEach(w => { if(w) own[w] = true; }); });
+  const hit = {};
+  vjTechs().forEach(tc => {
+    const parts = vjNorm(tc.name || '').split(' ').filter(Boolean);
+    parts.forEach((pt, i) => {
+      if(i > 0 && parts.length > 1 && !words.length) return;
+      words.forEach(w => {
+        if(own[w] || w.length < 3) return;
+        if(w === pt || (w.length >= 4 && pt.length >= 4 && vjSound(w) === vjSound(pt))) hit[String(tc.id)] = true;
+      });
+    });
+  });
+  const ids = Object.keys(hit);
+  return ids.length === 1 ? ids[0] : '';
+}
+
 function vjParseRepeat(text){
   const t = vjNorm(text);
   if(/\b(just once|only once|one time|once|doesn t repeat|no repeat)\b/.test(t)) return {RepeatKey: 'none'};
@@ -845,6 +885,8 @@ function vjParseSaid(text, forced){
   const re = /\b(?:for|to|with|technician|assigned to|assign to)\s+([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?)/ig; let mm;
   while((mm = re.exec(raw))) afterFor.push(mm[1]);
   for(let i = 0; i < afterFor.length && !out.tech; i++){ const t = vjMatchTech(afterFor[i], true); if(t) out.tech = t; }
+  // Said anywhere else ("Mike's route", "have Dana do it", a name that sounds like one): still a technician (Dec 16)
+  if(!out.tech) out.tech = vjTechAnywhere(raw, out.customers);
   out.repeat = vjParseRepeat(raw);
   const um = /\b(?:until|through|till|ending)\s+(.*)$/i.exec(raw);
   if(um) out.until = vjParseDay(um[1]);
@@ -957,6 +999,7 @@ async function vjCreate(o){
   const fail = msg=>{ delete btn.dataset.busy; btn.textContent = 'Create job'; if(msg) showToast(msg); };
   try{
     const iso = st.Day;
+    try{ const picked = (st.Customers || [st.Customer]).map(id => acalCust(id)).filter(Boolean); if(typeof giveNameOnlyTech === 'function') giveNameOnlyTech(picked, st.Technician); }catch(e){ weirProblem('vjCreate', e); }
     if(st.Job === 'Filter clean' || st.Job === 'Pool drain'){
       const ids = st.Customers.slice();
       const tech = st.Technician;
@@ -1164,7 +1207,13 @@ function vjParseChange(text){
   // Two days: the job's own day, then the day to put it on; one day is the day to put it on (or, for a delete, the job's day)
   const days = vjAllDays(raw);
   let day = days.length ? days[days.length - 1] : '', from = days.length > 1 ? days[0] : '';
-  const toIdx = t.lastIndexOf(' to '); if(days.length < 2 && toIdx !== -1){ const d2 = vjParseDay(t.slice(toIdx + 4)); if(d2) day = d2; }
+  const toIdx = t.lastIndexOf(' to ');
+  // "Move everything from Thursday to Friday": every job on a day, to another (Dec 16)
+  if(mv && !del && days.length >= 2 && /\b(?:everything|all (?:of )?(?:the |my |our )?(?:jobs?|work|visits|stuff)|all jobs)\b/.test(t)){
+    let to = day;
+    if(toIdx !== -1){ const b = vjBareDay(t.slice(toIdx + 4)); if(b && from < todayDateStr()) to = vjNextMonthDay(b); }
+    return {mode: 'moveall', customers: [], kind: '', day: to, from: from};
+  } if(days.length < 2 && toIdx !== -1){ const d2 = vjParseDay(t.slice(toIdx + 4)); if(d2) day = d2; }
   // A job from a day that has gone by, moved to a bare day of the month: that day of next month
   let bareTo = 0;
   if(!del && toIdx !== -1 && days.length < 3){ bareTo = vjBareDay(t.slice(toIdx + 4)); if(bareTo && from && from < todayDateStr()) day = vjNextMonthDay(bareTo); }
@@ -1176,6 +1225,7 @@ function vjParseChange(text){
 }
 
 function vjChangeOpen(text, ch){
+  if(ch.mode === 'moveall') return vjMoveAllOpen(text, ch);
   // Taking a job off or moving it works on any day, ones that have gone by too (Dec 16)
   const all = vjJobsUpcoming(true);
   const list = all.filter(e => (!ch.customers.length || ch.customers.indexOf(e.cid) !== -1) && (!ch.kind || e.kind === ch.kind) && (ch.mode === 'delete' ? !!e.bin : !!e.move));
@@ -1332,6 +1382,53 @@ function vjChgPickDay(which){
     o.querySelectorAll('.vc-cal-g button').forEach(b => b.onclick = ()=>{
       if(which === 'Refill') c.refillEdit = b.dataset.d; else { c.day = b.dataset.d; c.refillEdit = ''; }
       vjChgDraw();
+    });
+  };
+  draw();
+}
+
+
+// ----- move every job on one day to another day (Dec 16) -----
+function vjMoveAllOpen(text, ch){
+  vjStopListening();
+  const old = document.getElementById('vcOverlay'); if(old) old.remove();
+  let list = vjJobsUpcoming(true).filter(e => e.iso === ch.from && e.move);
+  // A Clean & refill that goes with a drain on the list moves with that drain
+  list = list.filter(e => !(e.kind === 'Clean & refill' && list.some(d => d.kind === 'Pool drain' && d.cid === e.cid)));
+  const st = {from: ch.from, to: ch.day, off: {}};
+  const fmt = iso => new Date(iso + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'});
+  const o = document.createElement('div');
+  o.id = 'vcOverlay'; o.className = 'confirm-overlay';
+  document.body.appendChild(o);
+  o.addEventListener('click', e=>{ if(e.target === o) o.remove(); });
+  const draw = ()=>{
+    const on = list.filter((e, i) => !st.off[i]);
+    const dis = !on.length || !st.to || st.to === st.from;
+    o.innerHTML = '<div class="confirm-box" style="text-align:left;max-height:88vh;overflow:auto;">'
+      + '<p style="font-size:12px;color:var(--muted);margin:0 0 2px;">You said</p><p style="font-size:13px;margin:0 0 10px;">\u201c' + acalEsc(text) + '\u201d</p>'
+      + '<h3 style="margin:0 0 10px;font-size:16px;">Move all jobs?</h3>'
+      + '<div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:10px;">'
+      + '<div style="flex:1;"><div style="font-size:11px;color:var(--muted);">From</div><div style="font-weight:600;">' + (st.from ? fmt(st.from) : '') + '</div></div>'
+      + '<div style="flex:1;"><div style="font-size:11px;color:var(--muted);">To</div><input type="date" id="vcMaTo" value="' + st.to + '" style="width:100%;padding:6px;font-size:14px;border:1px solid var(--line);border-radius:8px;"></div></div>'
+      + (list.length ? '<div style="font-size:12px;color:var(--muted);margin:0 0 6px;">' + list.length + (list.length === 1 ? ' job' : ' jobs') + ', tap to leave one out</div>' : '<div style="font-size:13px;color:var(--muted);margin:0 0 10px;">Nothing on ' + (st.from ? fmt(st.from) : 'that day') + ' can be moved.</div>')
+      + '<div style="border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px;' + (list.length ? '' : 'display:none;') + '">'
+      + list.map((e, i) => '<div data-i="' + i + '" style="display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;' + (st.off[i] ? 'color:var(--muted);' : '') + '"><span>' + (st.off[i] ? '\u2610 ' : '\u2714 ') + acalEsc(vjChgCustName ? vjChgCustName(e.cid) : e.cid) + ' \u00b7 ' + acalEsc(e.kind) + '</span><span style="color:var(--muted);">' + acalEsc(e.tech ? acalTechName(e.tech) : '') + '</span></div>').join('')
+      + '</div>'
+      + '<div class="btn-row" style="margin-top:12px;"><button class="btn btn-ghost" id="vcMaNo">Cancel</button><button class="btn btn-primary' + (dis ? ' vc-off' : '') + '" id="vcMaYes">Move ' + on.length + (on.length === 1 ? ' job' : ' jobs') + '</button></div></div>';
+    o.querySelectorAll('[data-i]').forEach(r => r.addEventListener('click', ()=>{ st.off[r.dataset.i] = !st.off[r.dataset.i]; draw(); }));
+    o.querySelector('#vcMaTo').addEventListener('change', ev=>{ st.to = ev.target.value; draw(); });
+    o.querySelector('#vcMaNo').addEventListener('click', ()=>o.remove());
+    o.querySelector('#vcMaYes').addEventListener('click', async ()=>{
+      if(dis){ showToast(!on.length ? 'No jobs picked' : 'Pick a different day to move them to'); return; }
+      o.remove();
+      let bad = 0;
+      for(const e of on){
+        let moved = false;
+        try{ moved = (await e.move.onMove(st.to, e.tech || '', undefined)) !== false; }catch(err){ console.warn('move failed', err); }
+        if(!moved) bad++;
+      }
+      acalDraw();
+      showToast(bad ? (on.length - bad) + ' moved, ' + bad + ' couldn\u2019t be' : 'Moved to ' + fmt(st.to));
     });
   };
   draw();

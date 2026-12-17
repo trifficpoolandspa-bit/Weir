@@ -1239,6 +1239,7 @@ async function renderPoolServiceChecks(customer){
   const box = document.getElementById('poolServiceChecks');
   if(!box) return;
   box.innerHTML = '';
+  poolSaltCellEl = null;
 
   const equipment = (customer && customer.equipment) || [];
   const filterItem = equipment.find(i => baseEquipmentType(i.type) === 'Filter');
@@ -1254,6 +1255,7 @@ async function renderPoolServiceChecks(customer){
 
   if(checks.length === 0){
     box.style.display = 'none';
+    try{ drawServiceTasks(); }catch(e){}
     return;
   }
 
@@ -1283,6 +1285,7 @@ async function renderPoolServiceChecks(customer){
   const row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:10px;margin-bottom:4px;flex-wrap:wrap;';
 
+  let saltCell = null;
   checks.forEach(ch=>{
     const cell = document.createElement('div');
     // Longhand rather than the flex shorthand — equally valid, and it survives
@@ -1347,12 +1350,14 @@ async function renderPoolServiceChecks(customer){
     });
     cell.appendChild(btn);
 
-    row.appendChild(cell);
+    // Salt cell cleaned goes last on the after-photo page, under the service buttons (Dec 16)
+    if(ch.id === 'chkSaltCell') saltCell = cell; else row.appendChild(cell);
   });
 
-  box.appendChild(row);
-
-  box.style.display = 'block';
+  if(row.children.length){ box.appendChild(row); box.style.display = 'block'; }
+  else box.style.display = 'none';
+  if(saltCell){ saltCell.style.cssText = 'display:flex;flex-direction:column;gap:3px;width:100%;margin-top:8px;'; poolSaltCellEl = saltCell; }
+  try{ drawServiceTasks(); }catch(e){ weirProblem('renderPoolServiceChecks', e); }
 }
 
 // Slides the selected body of water to the left edge of the strip, so the one

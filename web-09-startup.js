@@ -6733,6 +6733,7 @@ document.getElementById('btnSave').addEventListener('click', ()=>{
       existing.fountains = fountains;
       existing.equipment = currentEquipmentItems;
       existing.equipmentTypeOptions = currentEquipmentTypeOptions;
+      if(existing.needsInfo) existing.needsInfo = false;   // the details were filled in (Dec 16)
       delete existing.hasCartridgePump;
       delete existing.hasCleaningSystem;
       delete existing.hasChlorinator;

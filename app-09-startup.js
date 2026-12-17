@@ -635,6 +635,9 @@ const BOTTOM_TAB_WORDS = {home: ['Today', 'Calendar'], technicians: ['Techs', 'P
 
 
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) checkAccessNow(); });
+// Which word of the open bottom tab is on screen: marked after any press, and checked now and then in case a page changed on its own
+document.addEventListener('click', ()=>{ setTimeout(bottomTabMark, 80); });
+setInterval(bottomTabMark, 1500);
 window.addEventListener('online', ()=> checkAccessNow());
 
 
@@ -5107,6 +5110,7 @@ const SERVICE_TASKS = ['Skimmer basket emptied', 'Pump basket emptied', 'Pool sk
 const SERVICE_TASK_FIELDS = {'Skimmer basket emptied': 'skimmerBasketEmptied', 'Pump basket emptied': 'pumpBasketEmptied',
   'Pool skimmed': 'poolSkimmed', 'Walls brushed': 'wallsBrushed'};
 let visitTasksDone = [];
+let poolSaltCellEl = null;
 
 
 // ---- Notes above the after photos (Oct 3) ----

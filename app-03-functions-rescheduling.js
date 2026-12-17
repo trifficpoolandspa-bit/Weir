@@ -3239,6 +3239,16 @@ async function openHistoryDayReport(customerId, key){
   await openServicedReport(customer, key, {from: {view: 'visit', customerId: customerId}});
 }
 
+// The clock time a service or job began, from when it was done and how long it took; '' when either is unknown
+function servicedStartText(doneAt, durationMs, dayISO){
+  try{
+    if(!doneAt || !durationMs) return '';
+    const end = new Date(doneAt); if(isNaN(end)) return '';
+    if(dayISO){ const loc = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 10); if(loc !== dayISO) return ''; }
+    return new Date(end.getTime() - Number(durationMs)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
+  }catch(e){ return ''; }
+}
+
 function renderServicedList(){
   const container = document.getElementById('servicedList');
   if(!container) return;
@@ -3301,7 +3311,9 @@ function renderServicedList(){
     const durationBadge = c.lastServiceDurationMs
       ? `<span class="mono" style="background:var(--teal-pale);color:var(--teal-deep);font-weight:700;font-size:11px;padding:3px 8px;border-radius:20px;margin-left:8px;white-space:nowrap;display:inline-block;">${formatDuration(c.lastServiceDurationMs)}</span>`
       : '';
-    row.innerHTML = `<div style="min-width:0;flex:1 1 auto;"><div class="cust-name" style="display:flex;align-items:center;min-width:0;"><span class="cust-name-text" style="flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${c.name}</span><span style="flex:0 0 auto;">${durationBadge}</span></div><div class="cust-meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${showsDay ? forDay : ''}${c.address || 'No address on file'}</div></div>`;
+    // When the service started: when it ended less how long it took (Dec 16)
+    const startText = servicedStartText(c.lastServicedAt, c.lastServiceDurationMs, today);
+    row.innerHTML = `<div style="min-width:0;flex:1 1 auto;"><div class="cust-name" style="display:flex;align-items:center;min-width:0;"><span class="cust-name-text" style="flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${c.name}</span><span style="flex:0 0 auto;">${durationBadge}</span></div><div class="cust-meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${startText ? 'Started ' + startText + ' \u00b7 ' : ''}${showsDay ? forDay : ''}${c.address || 'No address on file'}</div></div>`;
     row.dataset.doneAt = c.lastServicedAt || '';
     container.appendChild(servicedDropdown(row, [
       ['View report', ()=> openServicedReport(c, null)],
@@ -3399,7 +3411,8 @@ function servicedJobRow(job){
   meta.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
   let when = '';
   try{ when = new Date(job.doneAt).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}); }catch(e){}
-  meta.textContent = (job.skipped ? 'Skipped ' : 'Done ') + when + (job.durationMs ? ' \u00b7 ' + formatDuration(job.durationMs) : '') + (customer && customer.address ? ' \u00b7 ' + customer.address : '');
+  const jobStart = job.durationMs ? servicedStartText(job.doneAt, job.durationMs, '') : '';
+  meta.textContent = (jobStart ? 'Started ' + jobStart + ' \u00b7 ' : '') + (job.skipped ? 'Skipped ' : 'Done ') + when + (job.durationMs ? ' \u00b7 ' + formatDuration(job.durationMs) : '') + (customer && customer.address ? ' \u00b7 ' + customer.address : '');
   // Skipped (Oct 25): said in rust so the office sees it wasn't done
   if(job.skipped){
     const tag = document.createElement('span');
@@ -3731,6 +3744,7 @@ async function startCorrection(customerIn){
   if(isFilterCleanVisit){
     const box = document.getElementById('poolServiceChecks');
     if(box){ box.style.display = 'none'; box.innerHTML = ''; }
+    poolSaltCellEl = null; try{ drawServiceTasks(); }catch(e){}
   } else {
     renderPoolServiceChecks(customer);
   }

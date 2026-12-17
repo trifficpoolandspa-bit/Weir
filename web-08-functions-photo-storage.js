@@ -1023,6 +1023,12 @@ function collectAlerts(){
       notes: (f.event === 'bounced' ? 'Bounced' : f.event === 'complained' ? 'Marked as spam' : 'Not sent')
         + (f.to ? (f.event === 'complained' ? ' by ' : ' to ') + f.to : '') + (f.reason ? ' \u2014 ' + f.reason : '')});
   });
+  // Someone added from the app while adding a job (Dec 16): their details are still to fill in
+  (customers || []).forEach(c=>{
+    if(!c || !c.id || c.deleted || c.oneTime || c.needsInfo !== true) return;
+    out.push({id: 'newcust:' + c.id, kind: 'newcust', tagText: 'New customer', customerId: c.id, name: displayName(c.name), body: 'Added from the app',
+      notes: 'Added from the app while adding a job. Fill out the rest of the customer\u2019s information.', t: new Date(c.addedFromApp || c.createdAt || Date.now()).getTime() || Date.now()});
+  });
   // Reminders (Oct 10): drains now due, and filter clean groups coming up
   try{ collectReminders().forEach(r => out.push(r)); }catch(e){ weirProblem('collectAlerts', e); }
   const gone = alertsGone();
@@ -1363,7 +1369,7 @@ function renderAlerts(){
       }
       if(a.kind === 'reminder'){ openReminder(a); return; }
       if(!a.customerId){ try{ renderAlerts(); }catch(e){ weirProblem('renderAlerts', e); } return; }   // a task with no customer
-      if(a.kind === 'email'){
+      if(a.kind === 'email' || a.kind === 'newcust'){
         // An email that didn't go out: the customer, to check their address
         const c = (customers || []).find(x => x && String(x.id) === String(a.customerId));
         if(c){ switchView('customers'); viewCustomer(c); }

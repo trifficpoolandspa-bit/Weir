@@ -1257,6 +1257,9 @@ async function discardVisitInProgress(){
   // even though the report had been thrown away.
   pendingVisit = null;
   visitSavedReadings = [];
+  // Cancelling the report that was open also ends a correction on it, so the next report doesn't carry its yellow banner (Dec 16)
+  if(correctionJob){ correctionJob = null; }
+  try{ syncCorrectionBanner(); }catch(e){}
 }
 
 function pushGuardEntry(){
@@ -1595,6 +1598,7 @@ async function adminVersion_openVisit(customerId){
   if(isFilterCleanVisit){
     const box = document.getElementById('poolServiceChecks');
     if(box){ box.style.display = 'none'; box.innerHTML = ''; }
+    poolSaltCellEl = null; try{ drawServiceTasks(); }catch(e){}
   } else {
     renderPoolServiceChecks(customer);
   }
@@ -1741,6 +1745,7 @@ async function techVersion_openVisit(customerId){
   if(isFilterCleanVisit){
     const box = document.getElementById('poolServiceChecks');
     if(box){ box.style.display = 'none'; box.innerHTML = ''; }
+    poolSaltCellEl = null; try{ drawServiceTasks(); }catch(e){}
   } else {
     renderPoolServiceChecks(customer);
   }

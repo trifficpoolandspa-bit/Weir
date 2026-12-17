@@ -1131,6 +1131,7 @@ function drawServiceTasks(){
     });
     box.appendChild(b);
   });
+  if(poolSaltCellEl) box.appendChild(poolSaltCellEl);
 }
 
 function placeVisitNotes(){

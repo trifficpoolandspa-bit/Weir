@@ -1333,6 +1333,7 @@ function switchView(view, opts){
   document.querySelectorAll('.tab').forEach(t=>{
     t.classList.toggle('active', t.dataset.view === view);
   });
+  try{ setTimeout(bottomTabMark, 0); }catch(e){}
   armBackButton();
 
   if(view !== 'visit'){
@@ -1557,6 +1558,24 @@ function bottomTabOnSecond(view){
 }
 
 function bottomTabCycle(view){ bottomTabPane(view, !bottomTabOnSecond(view)); }
+
+// The open tab shows which of its two words is the page on screen: that word in a green chip (Dec 16)
+function bottomTabMark(){
+  try{
+    document.querySelectorAll('.bottombar .tab').forEach(tab=>{
+      const words = tab.querySelectorAll('[data-tabword]');
+      if(!words.length) return;
+      const open = tab.classList.contains('active');
+      const second = open ? bottomTabOnSecond(tab.dataset.view) : false;
+      words.forEach(w=>{
+        const sel = open && (w.dataset.tabword === '1') === second;
+        w.classList.toggle('tabword-on', sel);
+        const want = sel ? '1' : '';
+        if(w.dataset.marked !== want){ w.dataset.marked = want; }
+      });
+    });
+  }catch(e){ weirProblem('bottomTabMark', e); }
+}
 
 function bottomTabWords(admin){
   document.querySelectorAll('.bottombar .tab').forEach(t=>{
