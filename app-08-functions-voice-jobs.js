@@ -25,10 +25,10 @@ function vjCols(k){ try{ return jobKindColours(k); }catch(e){ return ['#C3DEF3',
 // The keys (lines) each kind of job shows
 function vjKeys(){
   const st = vjState.st;
-  if(st.Job === 'Filter clean') return ['Job', 'Customers', 'Day', 'Technician'];
-  if(st.Job === 'Pool drain'){ const k = ['Job', 'Customers', 'Day', 'Technician']; if(st.Overnight && !st.LeaveEmpty) k.push('Cleaning'); return k; }
+  if(st.Job === 'Filter clean') return ['Job', 'Customers', 'Day', 'Also on', 'Technician'];
+  if(st.Job === 'Pool drain'){ const k = ['Job', 'Customers', 'Day', 'Also on', 'Technician']; if(st.Overnight && !st.LeaveEmpty) k.push('Cleaning'); return k; }
   if(st.Job === 'Clean & refill') return ['Job', 'Customer', 'Day', 'Technician', 'Follows drain'];
-  const k = ['Job', 'Customer', 'Day', 'Technician'];
+  const k = ['Job', 'Customer', 'Day', 'Also on', 'Technician'];
   if(st.Job === 'Task' || st.Job === 'Work order'){ k.push('Repeat'); if(st.RepeatKey !== 'none') k.push('Until'); }
   return k;
 }
@@ -50,6 +50,10 @@ function vjVal(k){
   }
   if(k === 'Customer') return st.Customer === 'none' ? 'No customer' : vjCustName(acalCust(st.Customer));
   if(k === 'Day') return vjDayLabel(st.Day);
+  if(k === 'Also on'){
+    const d = (st.AlsoOn || []).filter(x => x && x !== st.Day).sort();
+    return !d.length ? 'No other days' : d.length > 2 ? vjDayLabel(d[0]) + ', ' + vjDayLabel(d[1]) + ' +' + (d.length - 2) : d.map(vjDayLabel).join(', ');
+  }
   if(k === 'Technician') return st.Technician ? vjTechName(st.Technician) : (vjIsGroupJob() ? 'Each customer’s own' : '');
   if(k === 'Repeat') return vjRepeatText();
   if(k === 'Until') return st.Until ? vjDayLabel(st.Until) : 'No end date';
@@ -70,7 +74,7 @@ function vjInit(job, prev){
   prev = prev || {};
   const oneId = prev.Customer && prev.Customer !== 'none' ? prev.Customer : ((prev.Customers || [])[0] || '');
   const manyIds = prev.Customers && prev.Customers.length ? prev.Customers.slice() : (oneId ? [oneId] : []);
-  const n = {Job: job, Day: prev.Day || '', RepeatKey: 'none', Every: 6, Unit: 'weeks', Until: ''};
+  const n = {Job: job, Day: prev.Day || '', RepeatKey: 'none', Every: 6, Unit: 'weeks', Until: '', AlsoOn: (prev.AlsoOn || []).slice()};
   const tech = prev.Technician || '';
   if(job === 'Pool drain' || job === 'Filter clean'){
     n.Customers = manyIds; n.Technician = tech; n.Photo = true; n.Email = true;
@@ -80,7 +84,7 @@ function vjInit(job, prev){
     n.Technician = tech; n.techAuto = !!prev.techAuto;
     if(job === 'Work order') Object.assign(n, {Notes: '', Photo: true, Video: false, Email: true, Prices: true, Lines: []});
     if(job === 'Task') Object.assign(n, {Title: '', Details: '', Photo: false, Video: false, Email: false});
-    if(job === 'Clean & refill'){ Object.assign(n, {Follows: '', Details: '', Photo: true, Video: false, Email: true}); delete n.RepeatKey; delete n.Every; delete n.Unit; delete n.Until; }
+    if(job === 'Clean & refill'){ Object.assign(n, {Follows: '', Details: '', Photo: true, Video: false, Email: true}); delete n.RepeatKey; delete n.Every; delete n.Unit; delete n.Until; delete n.AlsoOn; }
   }
   // Ticks are remembered per kind of job, and start unticked (Dec 10)
   const mem = (lsGet('jobChecks') || {})[job] || {};
@@ -128,6 +132,7 @@ function vjBack(k, v){
   if(k === 'Job'){ if(v !== st.Job){ vjState.st = vjInit(v, st); if(vjState.st.Customer && !vjIsGroupJob()) vjAutofill(vjState.st.Customer); } }
   else {
     st[k] = v;
+    if(k === 'Day' && st.AlsoOn) st.AlsoOn = st.AlsoOn.filter(x => x !== v);
     if(vjState.rp && ['Technician', 'Customer', 'Customers', 'Day'].indexOf(k) !== -1) vjState.rp.reset();
     if(k === 'Technician') st.techAuto = false;
     if(k === 'Customer'){ st.Follows = ''; vjAutofill(v); }
@@ -217,7 +222,7 @@ function vjSummary(listening){
       '<div class="vc-row' + (listening === k ? ' listening' : '') + (vjState.spoken === k ? ' changed' : '') + '" data-k="' + k + '">'
       + '<button type="button" class="vc-val"><span class="vc-k">' + (k === 'Follows drain' ? 'Follows' : k) + '</span><span class="vc-v' + (!vjVal(k) && listening !== k ? ' vc-empty' : '') + '">'
       + (listening === k ? 'Listening…' : acalEsc(vjVal(k) || 'Choose…')) + '</span><span class="vc-chev">›</span></button>'
-      + '<button type="button" class="vc-mic" title="Say it" aria-label="Say ' + k + '">' + VJ_MIC + '</button></div>').join('') + '</div>'
+      + '<button type="button" class="vc-mic" title="Say it" aria-label="Say ' + k + '"' + (k === 'Also on' ? ' style="visibility:hidden;" tabindex="-1"' : '') + '>' + VJ_MIC + '</button></div>').join('') + '</div>'
     + '';
   if(st.Job === 'Filter clean') body += vjChecks(['Photo', 'Email']) + '<p class="vc-line vc-note">For customers on their own, not in a group.</p>';
   if(st.Job === 'Pool drain') body += vjFlow() + vjChecks(['Photo', 'Email', 'Overnight', 'LeaveEmpty'])
@@ -261,7 +266,7 @@ function vjWire(o){
   o.querySelectorAll('.vc-row').forEach(r=>{
     const k = r.dataset.k;
     r.querySelector('.vc-val').onclick = ()=> vjPicker(k);
-    r.querySelector('.vc-mic').onclick = ()=> vjRowSpeech(k);
+    r.querySelector('.vc-mic').onclick = ()=>{ if(k === 'Also on') vjPickDays(); else vjRowSpeech(k); };
   });
 }
 
@@ -284,6 +289,7 @@ function vjPicker(k){
   if(k === 'Customers') return vjPickCustomers();
   if(k === 'Cleaning') return vjPickCleaning();
   if(k === 'Follows drain') return vjPickFollow();
+  if(k === 'Also on') return vjPickDays();
   if(k === 'Day' || k === 'Until') return vjPickDay(k);
   const listBtns = (items, cur)=> '<div class="vc-list">' + items.map(x => '<button type="button" class="' + (cur === x[0] ? 'on' : '') + '" data-v="' + acalEsc(x[0]) + '">' + acalEsc(x[1]) + (x[2] ? '<small>' + acalEsc(x[2]) + '</small>' : '') + '</button>').join('') + '</div>';
   let html = '';
@@ -414,6 +420,44 @@ function vjPickDay(k){
       else vjBack(k, b.dataset.d);
     });
     const none = o.querySelector('[data-none]'); if(none) none.onclick = ()=> vjBack('Until', '');
+  };
+  draw();
+}
+
+// Choosing every extra day a job is copied to: tap days to turn them on or off, then Done (Dec 18)
+function vjPickDays(){
+  const st = vjState.st;
+  if(!st.Day){ showToast('Choose the day first'); return; }
+  let ym = st.Day.slice(0, 7);
+  const o = vjBox('');
+  const draw = ()=>{
+    const [y, m] = ym.split('-').map(Number);
+    const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+    const today = todayDateStr(), picked = st.AlsoOn || [];
+    let g = '<div class="vc-cal"><div class="vc-cal-nav"><button type="button" id="vcPrev" aria-label="Earlier month">‹</button><div class="vc-cal-h">'
+      + new Date(y, m - 1, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'}) + '</div><button type="button" id="vcNext" aria-label="Later month">›</button></div><div class="vc-cal-g">'
+      + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => '<b>' + x + '</b>').join('');
+    for(let i = 0; i < first; i++) g += '<i></i>';
+    for(let d = 1; d <= days; d++){
+      const iso = ym + '-' + String(d).padStart(2, '0');
+      const isMain = iso === st.Day;
+      g += '<button type="button" data-d="' + iso + '" ' + (iso < today || isMain ? 'disabled' : '') + ' class="' + (picked.indexOf(iso) !== -1 || isMain ? 'on' : '') + (iso === today ? ' today' : '') + '"' + (iso < today ? ' style="opacity:.35;"' : (isMain ? ' style="opacity:.55;"' : '')) + '>' + d + '</button>';
+    }
+    g += '</div></div>';
+    const n = picked.filter(x => x !== st.Day).length;
+    o.querySelector('.confirm-box').innerHTML = vjHead('Also on these days')
+      + '<p class="vc-line">' + acalEsc(vjDayLabel(st.Day)) + ' is the job’s own day. Tap more days to copy it to.</p>' + g
+      + '<div class="btn-row" style="display:flex;margin-top:14px;"><button class="btn btn-ghost" type="button" id="vcBack">Clear</button><button class="btn btn-primary" type="button" id="vcDone">' + (n ? 'Done · ' + n + (n === 1 ? ' day' : ' days') : 'Done') + '</button></div>';
+    o.querySelector('#vcBack').onclick = ()=>{ st.AlsoOn = []; draw(); };
+    o.querySelector('#vcDone').onclick = ()=>{ vjState.spoken = null; vjSummary(null); };
+    o.querySelector('#vcPrev').onclick = ()=>{ ym = vjIso(new Date(y, m - 2, 1)).slice(0, 7); draw(); };
+    o.querySelector('#vcNext').onclick = ()=>{ ym = vjIso(new Date(y, m, 1)).slice(0, 7); draw(); };
+    o.querySelectorAll('.vc-cal-g button').forEach(b => b.onclick = ()=>{
+      const d = b.dataset.d, at = (st.AlsoOn || []).indexOf(d);
+      if(!st.AlsoOn) st.AlsoOn = [];
+      if(at === -1) st.AlsoOn.push(d); else st.AlsoOn.splice(at, 1);
+      draw();
+    });
   };
   draw();
 }
@@ -997,6 +1041,28 @@ async function vjCreate(o){
   if(btn.dataset.busy) return;
   btn.dataset.busy = '1'; btn.textContent = 'Creating…';
   const fail = msg=>{ delete btn.dataset.busy; btn.textContent = 'Create job'; if(msg) showToast(msg); };
+  // One job for the day, then a copy on each extra day chosen under "Also on" (Dec 18)
+  const main = st.Day, today = todayDateStr();
+  const days = [main].concat((st.AlsoOn || []).filter(d => d && d !== main && d >= today).sort());
+  let first = '';
+  for(let i = 0; i < days.length; i++){
+    st.Day = days[i];
+    const msg = await vjCreateDay(o, fail);
+    if(!msg){
+      // Stopped part way: what was made stays, and a second try carries on from this day without doubling any
+      if(i > 0){ st.Day = days[i]; st.AlsoOn = days.slice(i + 1); try{ acalDraw(); renderHomeList(); }catch(e){} showToast(i + ' of ' + days.length + ' days made. Try again for the rest'); }
+      else st.Day = main;
+      return;
+    }
+    if(!first) first = msg;
+  }
+  st.Day = main;
+  vjDone(o, first + (days.length > 1 ? ' and ' + (days.length - 1) + (days.length === 2 ? ' more day' : ' more days') : ''));
+}
+
+// Makes the job for the day now in st.Day. Gives back what to tell the person, or '' if it didn't go through
+async function vjCreateDay(o, fail){
+  const st = vjState.st;
   try{
     const iso = st.Day;
     try{ const picked = (st.Customers || [st.Customer]).map(id => acalCust(id)).filter(Boolean); if(typeof giveNameOnlyTech === 'function') giveNameOnlyTech(picked, st.Technician); }catch(e){ weirProblem('vjCreate', e); }
@@ -1013,12 +1079,11 @@ async function vjCreate(o){
         ? await acalAddFilterCleans(iso, ids, tech, !!st.Photo, !!st.Email, place)
         : await acalAddDrains(iso, ids, tech, !!st.Photo, place, !!st.Email, st.ovTouched || st.LeaveEmpty ? {overnight: !!st.Overnight && !st.LeaveEmpty, cleanDays: Number(st.Days) || 1, leaveEmpty: !!st.LeaveEmpty} : null);
       if(!ok) return fail('That didn’t reach the office — try again when you have signal');
-      vjDone(o, (ids.length === 1 ? vjCustName(acalCust(ids[0])) + '’s ' : ids.length + ' ') + (st.Job === 'Filter clean' ? (ids.length === 1 ? 'filter clean' : 'filter cleans') : (ids.length === 1 ? 'drain' : 'drains')) + ' added to the route for ' + vjDayLabel(iso));
-      return;
+      return (ids.length === 1 ? vjCustName(acalCust(ids[0])) + '’s ' : ids.length + ' ') + (st.Job === 'Filter clean' ? (ids.length === 1 ? 'filter clean' : 'filter cleans') : (ids.length === 1 ? 'drain' : 'drains')) + ' added to the route for ' + vjDayLabel(iso);
     }
     if(st.Job === 'Task' || st.Job === 'Clean & refill'){ if(!vjSaveTask(st)) return fail(); }
     else if(st.Job === 'Work order'){ if(!vjSaveWorkOrder(st)) return fail(); }
-    vjDone(o, (st.Job === 'Work order' ? 'Work order' : st.Job) + ' added to ' + acalTechName(st.Technician) + '’s route for ' + vjDayLabel(iso));
+    return (st.Job === 'Work order' ? 'Work order' : st.Job) + ' added to ' + acalTechName(st.Technician) + '’s route for ' + vjDayLabel(iso);
   }catch(e){
     weirProblem('vjCreate', e);
     fail('Could not create it — nothing was changed');

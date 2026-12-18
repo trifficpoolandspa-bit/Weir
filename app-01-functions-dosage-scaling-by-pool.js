@@ -1325,6 +1325,7 @@ function switchView(view, opts){
   if(currentViewName && currentViewName !== view) rememberPlace();
   if(currentViewName !== view) viewEnteredAt = Date.now();
   currentViewName = view;
+  if(view !== 'visit') lastNonVisitView = view;
   viewChangedAt = Date.now();
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+view).classList.add('active');
@@ -1333,7 +1334,7 @@ function switchView(view, opts){
   document.querySelectorAll('.tab').forEach(t=>{
     t.classList.toggle('active', t.dataset.view === view);
   });
-  try{ setTimeout(bottomTabMark, 0); }catch(e){}
+  bottomTabMark();
   armBackButton();
 
   if(view !== 'visit'){
@@ -1565,7 +1566,8 @@ function bottomTabMark(){
     document.querySelectorAll('.bottombar .tab').forEach(tab=>{
       const words = tab.querySelectorAll('[data-tabword]');
       if(!words.length) return;
-      const open = tab.classList.contains('active');
+      // Inside a customer's report or job (the visit page) the tab it was opened from keeps its mark (Dec 17)
+      const open = tab.classList.contains('active') || (currentViewName === 'visit' && tab.dataset.view === lastNonVisitView);
       const second = open ? bottomTabOnSecond(tab.dataset.view) : false;
       words.forEach(w=>{
         const sel = open && (w.dataset.tabword === '1') === second;
@@ -1593,6 +1595,7 @@ function bottomTabWords(admin){
     // (A press on either word is handled with the tab's own press: the top
     // page from another tab, the other page when it's already open.)
   });
+  bottomTabMark();   // marked the moment the words are drawn, not on the next check (Dec 17)
 }
 
 function applyRoleUI(){

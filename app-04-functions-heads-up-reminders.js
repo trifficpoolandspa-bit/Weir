@@ -1285,7 +1285,7 @@ async function renderPoolServiceChecks(customer){
   const row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:10px;margin-bottom:4px;flex-wrap:wrap;';
 
-  let saltCell = null;
+  let saltCell = null; const tailCells = [];
   checks.forEach(ch=>{
     const cell = document.createElement('div');
     // Longhand rather than the flex shorthand — equally valid, and it survives
@@ -1351,12 +1351,19 @@ async function renderPoolServiceChecks(customer){
     cell.appendChild(btn);
 
     // Salt cell cleaned goes last on the after-photo page, under the service buttons (Dec 16)
-    if(ch.id === 'chkSaltCell') saltCell = cell; else row.appendChild(cell);
+    // Filter backwashed joins it at the bottom, above the salt cell (Dec 17)
+    if(ch.id === 'chkSaltCell') saltCell = cell; else if(ch.id === 'chkBackwashed') tailCells.push(cell); else row.appendChild(cell);
   });
 
   if(row.children.length){ box.appendChild(row); box.style.display = 'block'; }
   else box.style.display = 'none';
-  if(saltCell){ saltCell.style.cssText = 'display:flex;flex-direction:column;gap:3px;width:100%;margin-top:8px;'; poolSaltCellEl = saltCell; }
+  if(saltCell) tailCells.push(saltCell);
+  if(tailCells.length){
+    const tail = document.createElement('div');
+    tail.style.cssText = 'display:flex;flex-direction:column;gap:8px;width:100%;margin-top:8px;';
+    tailCells.forEach(c=>{ c.style.cssText = 'display:flex;flex-direction:column;gap:3px;width:100%;'; tail.appendChild(c); });
+    poolSaltCellEl = tail;
+  }
   try{ drawServiceTasks(); }catch(e){ weirProblem('renderPoolServiceChecks', e); }
 }
 

@@ -3188,7 +3188,7 @@ function acalPickPaint(sheet){
   const bar = sheet.querySelector('#acalPickBar');
   if(!bar) return;
   bar.innerHTML = '';
-  if(!n) return;
+  if(!n){ bar.style.cssText = ''; return; }   // nothing picked: no leftover colored bar (Dec 18)
   bar.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0 2px;padding:8px 10px;border-radius:10px;background:var(--teal-soft,rgba(14,116,120,.12));';
   const lab = document.createElement('b'); lab.style.cssText = 'flex:1;font-size:13px;'; lab.textContent = n + ' selected';
   const mk = (txt, fn, danger)=>{ const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost'; b.style.cssText = 'width:auto;flex:0 0 auto;padding:6px 10px;font-size:13px;' + (danger ? 'color:var(--rust);' : ''); b.textContent = txt; b.addEventListener('click', e=>{ e.stopPropagation(); fn(); }); return b; };

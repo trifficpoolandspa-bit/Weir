@@ -2780,6 +2780,7 @@ function showHomeTab(which){
   if(card) card.style.display = cal ? 'block' : 'none';
   if(cal){ acalDraw(); acalFetchOffice(); }
   else { acalJobMenu = false; try{ renderHomeList(); }catch(e){} }
+  try{ bottomTabMark(); }catch(e){}
 }
 
 // Everything on each day, for the technician chosen
