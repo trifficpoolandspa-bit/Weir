@@ -1812,7 +1812,7 @@ function renderShoppingList(){
   box.innerHTML = '';
   const clearRow = document.getElementById('shopClearRow'), clearBtn = document.getElementById('btnShopClear');
   const doneCount = list.filter(x => x.done).length;
-  if(clearRow){ clearRow.style.display = doneCount ? '' : 'none'; clearBtn.textContent = 'Clear purchased (' + doneCount + ')'; }
+  if(clearRow){ clearBtn.style.visibility = doneCount ? 'visible' : 'hidden'; if(doneCount) clearBtn.textContent = 'Clear purchased (' + doneCount + ')'; }
   if(!list.length){ box.innerHTML = emptyState('Nothing on the list yet. Type an item above and press Add to list.'); return; }
   // To buy first, purchased after
   const ordered = list.filter(x => !x.done).concat(list.filter(x => x.done));
@@ -1824,11 +1824,21 @@ function renderShoppingList(){
     line.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
     const text = document.createElement('div');
     text.style.cssText = 'flex:1 1 200px;min-width:0;';
-    const top = document.createElement('div');
+    // The name with its Product / Chemical bubble beside it
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+    const top = document.createElement('span');
     top.className = 'shop-name';
     top.textContent = (p ? p.name : entry.name);
     top.style.cssText = 'font-size:14px;font-weight:600;word-break:break-word;' + (entry.done ? 'text-decoration:line-through;color:var(--muted);' : '');
-    text.appendChild(top);
+    head.appendChild(top);
+    if(p){
+      const tag = document.createElement('span'); tag.className = 'pill';
+      tag.textContent = p.category === 'chemicals' ? 'Chemical' : 'Product';
+      tag.style.cssText = 'margin-right:0;padding:3px 8px;font-size:11.5px;';
+      head.appendChild(tag);
+    }
+    text.appendChild(head);
     const bits = [];
     if(entry.qty) bits.push(entry.qty);
     if(entry.note) bits.push(entry.note);
@@ -1841,19 +1851,13 @@ function renderShoppingList(){
       text.appendChild(sub);
     }
     line.appendChild(text);
-    if(p){
-      const tag = document.createElement('span'); tag.className = 'pill';
-      tag.textContent = p.category === 'chemicals' ? 'Chemical' : 'Product';
-      tag.style.cssText = 'margin-right:0;padding:4px 8px;font-size:11.5px;';
-      line.appendChild(tag);
-    }
     const mk = (label, cls, fn)=>{
       const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = label;
       b.style.cssText = 'width:auto;white-space:nowrap;padding:6px 12px;font-size:13px;';
       b.addEventListener('click', fn); line.appendChild(b); return b;
     };
     if(entry.done){
-      const tag = document.createElement('span'); tag.className = 'pill'; tag.textContent = 'Purchased';
+      const tag = document.createElement('span'); tag.className = 'pill'; tag.textContent = 'Removes tomorrow';
       tag.style.cssText = 'margin-right:0;padding:4px 8px;font-size:11.5px;';
       line.appendChild(tag);
       mk('Undo', 'btn btn-ghost', ()=>{ shopSet(entry.key, {done: false, doneAt: undefined}); renderShoppingList(); });
@@ -1870,6 +1874,78 @@ function renderShoppingList(){
     }
     box.appendChild(line);
   });
+}
+
+// Choose from products: tick any number of products and chemicals, and each becomes its own row
+function openShoppingChooseWindow(){
+  const choices = shopCatalog().slice().sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, {sensitivity: 'base', numeric: true}));
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div class="confirm-box" style="max-width:520px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;">'
+    + '<h3 style="font-size:15px;margin:0 0 4px;">Choose from products</h3>'
+    + '<p style="font-size:11.5px;color:var(--muted);margin:0 0 10px;">Tick the products and chemicals to buy. Each one gets its own row.</p>'
+    + '<input id="shopChQ" placeholder="Search products and chemicals" autocomplete="off" style="margin:0 0 10px;">'
+    + '<div id="shopChList" style="flex:1;overflow-y:auto;min-height:0;"></div>'
+    + '<div class="btn-row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">'
+    + '<button type="button" class="btn btn-ghost" id="shopChCancel">Cancel</button>'
+    + '<button type="button" class="btn btn-primary" id="shopChGo" disabled style="opacity:.5;">Add ticked</button></div></div>';
+  document.body.appendChild(overlay);
+  const list = overlay.querySelector('#shopChList'), q = overlay.querySelector('#shopChQ'), go = overlay.querySelector('#shopChGo');
+  const shut = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+  overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  overlay.querySelector('#shopChCancel').addEventListener('click', shut);
+  const ticked = ()=> Array.from(list.querySelectorAll('input[type=checkbox]:checked'));
+  const update = ()=>{
+    const n = ticked().length;
+    go.disabled = n === 0;
+    go.style.opacity = n === 0 ? '.5' : '';
+    go.textContent = n > 1 ? 'Add ticked (' + n + ')' : 'Add ticked';
+  };
+  if(!choices.length){
+    list.innerHTML = emptyState('Nothing to choose yet. Add products or chemicals on Products and Services first.');
+  } else {
+    choices.forEach(p=>{
+      const lab = document.createElement('label');
+      lab.dataset.name = String(p.name).toLowerCase();
+      lab.style.cssText = 'display:flex;align-items:center;gap:10px;padding:9px 8px;border-bottom:1px solid var(--line);cursor:pointer;text-transform:none;letter-spacing:0;font-family:inherit;color:var(--ink);font-size:13.5px;font-weight:500;margin:0;';
+      lab.addEventListener('mouseenter', ()=>{ lab.style.background = 'var(--teal-pale)'; });
+      lab.addEventListener('mouseleave', ()=>{ lab.style.background = ''; });
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.dataset.key = p.key;
+      cb.style.cssText = 'width:auto;margin:0;flex:0 0 auto;';
+      cb.addEventListener('change', update);
+      const words = document.createElement('span');
+      words.textContent = p.name;
+      words.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      const kind = document.createElement('span');
+      kind.className = 'pill';
+      kind.textContent = p.category === 'chemicals' ? 'Chemical' : 'Product';
+      kind.style.cssText = 'margin-right:0;flex:0 0 auto;';
+      lab.appendChild(cb); lab.appendChild(words); lab.appendChild(kind);
+      list.appendChild(lab);
+    });
+  }
+  q.addEventListener('input', ()=>{
+    const t = q.value.trim().toLowerCase();
+    list.querySelectorAll('label[data-name]').forEach(l => { l.style.display = !t || l.dataset.name.includes(t) ? 'flex' : 'none'; });
+  });
+  go.addEventListener('click', ()=>{
+    const keys = ticked().map(b => b.dataset.key);
+    if(!keys.length) return;
+    const all = shopLoad();
+    let made = 0;
+    choices.filter(p => keys.indexOf(p.key) !== -1).forEach(p=>{
+      // Already waiting to be bought: not added twice
+      if(all.some(x => x && !x.done && x.productKey === p.key)) return;
+      all.push({key: 'shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7) + made, name: p.name, qty: '', note: '', done: false, productKey: p.key, type: p.category === 'chemicals' ? 'chemicals' : 'products'});
+      made++;
+    });
+    shopSave(all);
+    shut();
+    renderShoppingList();
+    showToast(made === 0 ? 'Those are already on the list' : made === 1 ? 'Added to the list' : made + ' items added to the list');
+  });
+  try{ q.focus(); }catch(e){}
 }
 
 // The list changed on another computer or tab

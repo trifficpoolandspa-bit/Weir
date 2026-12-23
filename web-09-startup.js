@@ -811,6 +811,7 @@ document.querySelectorAll('#invTypeControl .history-type-btn').forEach(btn=>{
 });
 // Shopping list (Dec 23)
 document.getElementById('btnShopAdd').addEventListener('click', shopAdd);
+document.getElementById('btnShopChoose').addEventListener('click', openShoppingChooseWindow);
 document.getElementById('btnShopClear').addEventListener('click', ()=>{
   shopSave(shopLoad().filter(x => x && !x.done));
   renderShoppingList();
