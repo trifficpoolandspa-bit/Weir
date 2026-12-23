@@ -5112,6 +5112,9 @@ const SERVICE_TASK_FIELDS = {'Skimmer basket emptied': 'skimmerBasketEmptied', '
   'Pool skimmed': 'poolSkimmed', 'Walls brushed': 'wallsBrushed'};
 let visitTasksDone = [];
 let poolSaltCellEl = null;
+let speechDeviceReady = false;
+setTimeout(()=>{ try{ speechPrepareDevice(); }catch(e){} }, 3000);
+window.addEventListener('online', ()=>{ try{ speechPrepareDevice(); }catch(e){} });
 let lastNonVisitView = 'home';
 
 

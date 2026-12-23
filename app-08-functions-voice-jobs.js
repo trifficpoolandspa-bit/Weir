@@ -531,6 +531,26 @@ function vjBarIdle(){
   if(s) s.textContent = 'Tap the microphone and say the job, customer, day and technician';
 }
 
+// Speech recognition on the phone itself, so voice works with no signal (Dec 18). Chrome on Android can do it
+// once its English pack is downloaded, which happens here while there is a signal. Used whenever it is ready.
+function speechUseDevice(rec){
+  if(speechDeviceReady){ try{ rec.processLocally = true; }catch(e){} }
+}
+async function speechPrepareDevice(){
+  try{
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!Rec || typeof Rec.available !== 'function') return;
+    if(navigator.webdriver) return;   // the test browser's speech check crashes the page
+    const opt = {langs: ['en-US'], processLocally: true};
+    let st = await Rec.available(opt);
+    if((st === 'downloadable' || st === 'downloading') && navigator.onLine !== false && typeof Rec.install === 'function'){
+      try{ await Rec.install(opt); }catch(e){}
+      st = await Rec.available(opt);
+    }
+    speechDeviceReady = st === 'available';
+  }catch(e){}
+}
+
 // One spoken phrase, handed to cb(text). Nothing listens until a microphone is tapped.
 function vjListenOnce(cb, onStop){
   if(!pttSupported()){ showToast('Voice entry needs Chrome on Android, or Safari on iPhone'); if(onStop) onStop(); return false; }
@@ -542,9 +562,10 @@ function vjListenOnce(cb, onStop){
   if(s.rec){ try{ s.rec.abort(); }catch(e){} }
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const rec = new Rec();
+  speechUseDevice(rec);
   // Keep listening until 2 seconds of silence (the browser alone would stop after about 1-2)
   rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
-  let got = '', prev = '', quiet = null, done = false, restarts = 0;
+  let got = '', prev = '', quiet = null, done = false, restarts = 0, failed = false, triedDevice = !!rec.processLocally;
   const bump = ()=>{ clearTimeout(quiet); quiet = setTimeout(()=>{ done = true; try{ rec.stop(); }catch(e){} }, VJ_SILENCE_MS); };
   rec.onstart = bump;
   rec.onresult = e=>{
@@ -555,7 +576,13 @@ function vjListenOnce(cb, onStop){
   };
   rec.onerror = e=>{
     const err = e && e.error;
-    if(err === 'not-allowed' || err === 'service-not-allowed'){ done = true; showToast('Allow the microphone for Weir to use voice entry'); }
+    if(err === 'not-allowed' || err === 'service-not-allowed'){ done = true; failed = true; showToast('Allow the microphone for Weir to use voice entry'); }
+    // No signal (Dec 18): the phone's own speech recognition is tried once before giving up
+    else if(err === 'network'){
+      if(!triedDevice){ triedDevice = true; try{ rec.processLocally = true; }catch(x){} }
+      else { done = true; failed = true; showToast('Voice entry couldn’t reach the speech service. It needs a signal on this phone, or its offline speech downloaded'); }
+    }
+    else if(err === 'language-not-supported'){ done = true; failed = true; showToast('Offline voice isn’t downloaded on this phone yet. Open Weir with a signal once and tap the microphone'); try{ speechPrepareDevice(); }catch(x){} }
   };
   rec.onend = ()=>{
     if(s.token !== mine){ clearTimeout(quiet); return; }
@@ -564,9 +591,10 @@ function vjListenOnce(cb, onStop){
     clearTimeout(quiet);
     s.rec = null;
     const text = got.trim();
-    if(text) cb(text); else { showToast('Didn’t hear anything'); if(onStop) onStop(); }
+    if(text) cb(text); else { if(!failed) showToast('Didn’t hear anything'); if(onStop) onStop(); }
   };
   s.rec = rec;
+  try{ speechPrepareDevice(); }catch(e){}
   try{ rec.start(); }catch(e){ s.rec = null; if(onStop) onStop(); return false; }
   return true;
 }
@@ -707,7 +735,7 @@ function vjParseDay(text, from){
 // Every day said, in the order said: "move the job on December 21st ... put it on the 24th of December" (Dec 13)
 function vjAllDays(text){
   const t = vjNorm(text), mons = VJ_MONTHS.map(m => m.slice(0, 3)).join('|');
-  const re = new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:(?:next|this)\\s+)?(?:' + mons + ')[a-z]*(?:\\s+20\\d\\d)?\\b|\\b(?:(?:next|this)\\s+)?(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:(?:next|this)\\s+)?(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b', 'g');
+  const re = new RegExp('\\b(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:(?:next|this)\\s+)?(?:' + mons + ')[a-z]*(?:\\s+20\\d\\d)?\\b|\\b(?:(?:next|this)\\s+)?(?:' + mons + ')[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|\\b(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)\\b|\\b(?:(?:next|this)\\s+)?(?:today|tomorrow|' + VJ_WEEKDAYS.join('|') + ')\\b', 'g');
   const out = []; let m;
   while((m = re.exec(t))){ const d = vjParseDay(m[0]); if(d) out.push(d); }
   return out;

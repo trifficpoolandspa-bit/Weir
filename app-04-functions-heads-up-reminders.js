@@ -2442,6 +2442,7 @@ function startNoteMic(ta, btn){
   stopNoteMic();
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const rec = new Rec();
+  speechUseDevice(rec);
   rec.continuous = false;        // one phrase per listen; restarted between phrases
   rec.interimResults = true;     // any sound of speech counts as still talking
   rec.lang = 'en-US';
@@ -2808,11 +2809,12 @@ function awcBuild(pane){
       <!-- Saved tasks, narrower, beside the date box; Photo and Video required
            side by side under it, each label whole on its line (Oct 19) -->
       <div class="field">
-        <label>Scheduled date</label>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <input type="date" id="awcTaskDate" data-nopast style="width:auto;min-width:160px;max-width:160px;">
-          <button type="button" class="btn btn-primary" id="awcSavedTasks" style="width:auto;margin-left:auto;padding:9px 14px;font-size:14px;white-space:nowrap;flex-shrink:0;">Saved tasks</button>
+        <!-- Saved tasks on the Scheduled date line, where the work order number sits (Dec 23) -->
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:5px;">
+          <label style="margin:0;">Scheduled date</label>
+          <button type="button" class="btn btn-primary" id="awcSavedTasks" style="width:auto;margin-left:auto;padding:6px 14px;font-size:14px;white-space:nowrap;flex-shrink:0;">Saved tasks</button>
         </div>
+        <input type="date" id="awcTaskDate" data-nopast style="width:auto;min-width:160px;max-width:160px;">
         <div style="display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:12px;">
           <label class="inline-check"><input type="checkbox" id="awcTaskPhoto"> Photo required</label>
           <label class="inline-check"><input type="checkbox" id="awcTaskVideo"> Video required</label>

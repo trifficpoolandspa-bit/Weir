@@ -713,6 +713,7 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
       <div class="nav-subs" id="piNavSubs">
         <button type="button" class="nav-sub active" data-pi="products"><span>Products and Services</span></button>
         <button type="button" class="nav-sub" data-pi="inventory"><span>Inventory</span></button>
+        <button type="button" class="nav-sub" data-pi="shopping"><span>Shopping list</span></button>
       </div>
       <button class="tab" data-view="workcenter">WorkCenter</button>
       <div class="nav-subs" id="wcNavSubs">
@@ -2440,6 +2441,7 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
       <div class="seg-control" id="piTypeControl" style="margin-bottom:0;">
         <button class="history-type-btn active" data-pi="products" type="button">Products and Services</button>
         <button class="history-type-btn" data-pi="inventory" type="button">Inventory</button>
+        <button class="history-type-btn" data-pi="shopping" type="button">Shopping list</button>
       </div>
     </div>
     <div class="card" id="psCard">
@@ -2506,6 +2508,21 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
         <span style="flex:0 0 33px;"></span>
       </div>
       <div id="inventoryList"></div>
+    </div>
+    <!-- Shopping list (Dec 23): anything to buy; items already on Products and Services say what is in inventory -->
+    <div class="card" id="shopCard" style="display:none;">
+      <div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:6px;">
+        <div style="position:relative;flex:2 1 220px;min-width:160px;">
+          <input id="shopItem" placeholder="Item" autocomplete="off" autocapitalize="sentences" spellcheck="false">
+          <div id="shopSuggest" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:4px;max-height:260px;overflow-y:auto;box-shadow:0 6px 18px rgba(11,36,34,.12);"></div>
+        </div>
+        <input id="shopQty" placeholder="Qty" autocomplete="off" style="flex:0 0 80px;width:80px;">
+        <input id="shopNote" placeholder="Where / note (optional)" autocomplete="off" style="flex:1 1 180px;min-width:140px;">
+        <button class="btn btn-primary" id="btnShopAdd" type="button" style="width:auto;flex:0 0 auto;white-space:nowrap;">Add to list</button>
+      </div>
+      <div id="shopStock" style="font-size:12.5px;color:var(--muted);min-height:18px;margin:0 0 10px;"></div>
+      <div id="shopList"></div>
+      <div id="shopClearRow" style="display:none;margin-top:12px;"><button class="btn btn-ghost" id="btnShopClear" type="button" style="width:auto;"></button></div>
     </div>
   </div>
 

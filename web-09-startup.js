@@ -152,7 +152,7 @@ const SYNCED_RECORD_KEYS = ['technicians', 'settings', 'tasks', 'rescheduledVisi
   'customBodyOrder', 'routeOrders', 'reportEmailStyle', 'companyName', 'ownerName',
   'licenseNumber', 'serviceArea', 'accountEmail', 'accountPhone', 'businessAddress',
   'businessCity', 'businessState', 'businessZip', 'businessWebsite', 'quoteCounter', 'workOrderCounter',
-  'inventory'];
+  'inventory', 'shoppingList'];
 
 
 
@@ -633,6 +633,8 @@ document.getElementById('settingShowPoolSize').addEventListener('change', (e)=>{
 });
 
 let productsServices = lsGet('productsServices') || [];
+let shoppingList = lsGet('shoppingList') || [];   // Dec 23: what to buy, kept on the server like inventory
+let shopPicked = null;                            // the product or chemical chosen from the suggestions
 let inventory = lsGet('inventory') || [];   // Dec 8: what is on hand, kept on the server like the list above
 // Inventory's filters and page (Dec 8); declared this early so nothing that runs sooner can reach them first
 let invType = 'all';
@@ -705,6 +707,7 @@ const DEFAULT_REPAIR_PRODUCTS = [
 // Changed in another tab of the website: this tab picks it up (Oct 10)
 window.addEventListener('storage', e=>{
   if(e.key === STORAGE_PREFIX + 'inventory'){ try{ invRefreshFromSync(); }catch(err){} return; }
+  if(e.key === STORAGE_PREFIX + 'shoppingList'){ try{ shopRefreshFromSync(); }catch(err){} return; }
   if(e.key !== STORAGE_PREFIX + 'productsServices') return;
   try{ refreshSyncedWorkingCopy('productsServices'); }catch(err){}
 });
@@ -806,6 +809,22 @@ document.querySelectorAll('#invTypeControl .history-type-btn').forEach(btn=>{
     renderInventoryList();
   });
 });
+// Shopping list (Dec 23)
+document.getElementById('btnShopAdd').addEventListener('click', shopAdd);
+document.getElementById('btnShopClear').addEventListener('click', ()=>{
+  shopSave(shopLoad().filter(x => x && !x.done));
+  renderShoppingList();
+});
+document.getElementById('shopItem').addEventListener('input', ()=>{
+  // Typing again drops a choice that no longer matches what is in the box
+  if(shopPicked && shopPicked.name !== document.getElementById('shopItem').value) shopPicked = null;
+  shopDrawSuggest(); shopDrawStock();
+});
+document.getElementById('shopItem').addEventListener('blur', ()=> setTimeout(shopHideSuggest, 150));
+['shopItem', 'shopQty', 'shopNote'].forEach(id => document.getElementById(id).addEventListener('keydown', e=>{
+  if(e.key === 'Enter'){ e.preventDefault(); shopAdd(); }
+  if(e.key === 'Escape') shopHideSuggest();
+}));
 document.getElementById('invBrandFilter').addEventListener('change', e=>{ invBrandValue = e.target.value; invPage = 1; renderInventoryList(); });
 document.getElementById('invStockFilter').addEventListener('change', e=>{ invStockValue = e.target.value; invPage = 1; renderInventoryList(); });
 document.getElementById('invSearch').addEventListener('input', e=>{
@@ -2747,6 +2766,8 @@ const SYNC_SETUP_KEYS = ['chemConfig', 'customChemConfig', 'customBodyOrder', 'r
                          'productsServices',
                          // What is on hand of the products and chemicals (Dec 8)
                          'inventory',
+                         // What to buy (Dec 23)
+                         'shoppingList',
                          // What goes at the top and bottom of a quote email
                          'quoteEmailStyle',
                          // The last quote / work order numbers used, so numbering carries on from any computer
@@ -3133,9 +3154,7 @@ document.getElementById('btnSaveTask').addEventListener('click', ()=>{
   if(!jobHasAll(document.getElementById('wcTaskSection'), [
     [!date, tDate, 'Set a date first.', tDate.parentNode],
     [!title, document.getElementById('taskTitle'), 'Say what needs doing.'],
-    [!techIds.length, document.getElementById('taskTechnician'), 'Choose a technician.'],
-    // A place tapped in the route has to be assigned (Oct 23)
-    [!!(rpTask && rpTask.unassigned()), rpTask && rpTask.assignBtn(), 'Press Assign to put it there, or Put it back.']
+    [!techIds.length, document.getElementById('taskTechnician'), 'Choose a technician.']
   ])) return;
   const placeAfter = rpTask ? rpTask.value() : undefined;
   const placed = placeAfter !== undefined ? {placeAfter: placeAfter} : {};
@@ -3828,9 +3847,7 @@ document.getElementById('btnSendWorkOrder').addEventListener('click', async ()=>
       [isWOnow && !dateEl.value, dateEl, 'Set a date first.', dateEl.parentNode],
       [picked.length === 0, document.getElementById('wcCustomerSearch'), 'Add a customer.'],
       [validItems.length === 0, firstLine || addLine, 'Add a line item.', firstLine ? firstLine.closest('#wcLineItems') : addLine.parentNode],
-      [isWOnow && !pickedTechIds(document.getElementById('wcTechnician')).length, document.getElementById('wcTechnician'), 'Choose a technician.'],
-      // A place tapped in the route has to be assigned (Oct 23)
-      [isWOnow && !!(rpWo && rpWo.unassigned()), rpWo && rpWo.assignBtn(), 'Press Assign to put it there, or Put it back.']
+      [isWOnow && !pickedTechIds(document.getElementById('wcTechnician')).length, document.getElementById('wcTechnician'), 'Choose a technician.']
     ]);
     if(!ok) return;
   }

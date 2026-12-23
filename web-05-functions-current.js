@@ -1311,8 +1311,9 @@ function makeRoutePlace(o){
       g.title = 'Put it here';
       g.addEventListener('click', e=>{
         e.stopPropagation();
-        // Back where it already is: nothing to assign
-        st.pending = (ok(st.assigned) ? st.assigned : ownAt) === after ? undefined : after;
+        // A tap puts it there (Dec 22): no Assign to press. Back under its own customer counts as no place chosen.
+        st.pending = undefined;
+        st.assigned = after === ownAt ? undefined : after;
         draw();
       });
       return g;
@@ -1330,19 +1331,13 @@ function makeRoutePlace(o){
     if(shown === null) box.appendChild(jobRow());
     const foot = host.querySelector('.rp-foot');
     const after = v => v === '' ? 'at the start of the route' : 'after ' + o.nameOf(c.stops.find(s => String(s.id) === v) || {});
-    if(st.pending !== undefined){
-      foot.innerHTML = '<div class="btn-row" style="flex-wrap:nowrap;margin-top:10px;">'
-        + '<button type="button" class="btn btn-primary" data-rp-assign style="flex:1 1 0;min-width:0;">Assign</button>'
-        + '<button type="button" class="btn btn-ghost" data-rp-back style="flex:1 1 0;min-width:0;">Put it back</button></div>';
-      foot.querySelector('[data-rp-assign]').addEventListener('click', e=>{ e.stopPropagation(); st.assigned = st.pending; st.pending = undefined; draw(); });
-      foot.querySelector('[data-rp-back]').addEventListener('click', e=>{ e.stopPropagation(); st.pending = undefined; draw(); });
-    } else if(ok(st.assigned)){
-      foot.innerHTML = '<div class="rp-done">✓ Assigned ' + esc2(after(st.assigned)) + '</div>'
+    if(ok(st.assigned)){
+      foot.innerHTML = '<div class="rp-done">✓ Goes ' + esc2(after(st.assigned)) + '</div>'
         + '<button type="button" class="btn btn-ghost" data-rp-own style="width:auto;margin-top:6px;padding:5px 10px;font-size:12px;">Put it under its customer</button>';
       foot.querySelector('[data-rp-own]').addEventListener('click', e=>{ e.stopPropagation(); st.assigned = undefined; draw(); });
     } else {
       foot.innerHTML = '<div class="rp-note">' + (ownAt ? 'It goes under its customer. ' : (c.own ? 'Its customer isn’t on this route that day, so it goes at the end. ' : 'It goes at the end. '))
-        + 'Tap a gap to move it, then press Assign.</div>';
+        + 'Tap a gap to put it somewhere else.</div>';
     }
   }
   return {

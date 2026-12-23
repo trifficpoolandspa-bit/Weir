@@ -523,6 +523,21 @@ function acalDayWindow(on){
         onMove: (to, tech)=>{
           const list = lsGet(kinds[k][0]) || [];
           const x = list.find(y => y && String(y.id) === String(rec.id)); if(!x) return false;
+          // A task for several customers is one record: moving one customer's row takes only that customer
+          // to the new day, as a task of its own, and the rest stay where they are (Dec 18)
+          if(k === 'tk' && it.many && it.cid && (x.customerIds || []).length > 1){
+            const one = JSON.parse(JSON.stringify(x));
+            one.id = awcNewId('task_'); one.customerIds = [String(it.cid)]; one.date = to;
+            one.seriesId = ''; one.everyWeeks = 0; one.everyDays = 0; one.done = false; delete one.doneAt; delete one.placeAfter;
+            if(tech){ one.technicianId = tech; if(Array.isArray(one.technicianIds)) one.technicianIds = [tech]; }
+            x.customerIds = (x.customerIds || []).filter(id => String(id) !== String(it.cid));
+            list.push(one);
+            if(!lsSet('tasks', list)){ showToast('Could not save — the phone is full'); return false; }
+            try{ if(typeof tasks !== 'undefined') tasks = list; }catch(e){ weirProblem('acalDayWindow', e); }
+            queueOfficeWork('task', one.id, false); queueOfficeWork('task', x.id, false);
+            try{ fieldNoteLocalChange(); }catch(e){ weirProblem('acalDayWindow', e); }
+            return true;
+          }
           x.date = to;
           if(tech){ x.technicianId = tech; if(Array.isArray(x.technicianIds)) x.technicianIds = [tech]; }
           delete x.placeAfter;
@@ -784,6 +799,7 @@ function startPushToTalk(){
 
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   pttRecognition = new Rec();
+  speechUseDevice(pttRecognition);
   // Held down, so keep listening through pauses until the finger lifts
   pttRecognition.continuous = true;
   pttRecognition.interimResults = false;

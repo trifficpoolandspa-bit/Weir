@@ -838,6 +838,7 @@ function awcQuoteDownloadDetails(customer, type, dateText, items, total, notes, 
 function makeRoutePlace(o){
   const st = {assigned: undefined, pending: undefined};
   const el = () => document.getElementById(o.host);
+  const host0 = el;
   const esc2 = t => String(t == null ? '' : t).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
   const ctx = ()=>{
     if(o.active && !o.active()) return {off: true};
@@ -909,7 +910,19 @@ function makeRoutePlace(o){
         // own customer counts as no place chosen.
         st.pending = undefined;
         st.assigned = after === ownAt ? undefined : after;
+        // The spot tapped stays where it is on the screen and the marker goes in there (Dec 22): the old marker
+        // coming out above would otherwise slide the list under the finger
+        const wasAt = g.getBoundingClientRect().top;
         draw();
+        const j = host0().querySelector('.rp-job');
+        if(!j) return;
+        let dy = j.getBoundingClientRect().top - wasAt;
+        for(let n = j.parentElement; n && n !== document.body && Math.abs(dy) > 1; n = n.parentElement){
+          const oy = getComputedStyle(n).overflowY;
+          if((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight){
+            const before = n.scrollTop; n.scrollTop = before + dy; dy -= (n.scrollTop - before);
+          }
+        }
       });
       return g;
     };
@@ -2410,7 +2423,8 @@ function acalShowDay(){
     const on = acalOnDays()[acalSel];
     if(!on || !Object.keys(on).some(k => Array.isArray(on[k]) && on[k].length)) return;
     el.style.scrollMarginTop = '8px';
-    const tall = el.getBoundingClientRect().height >= window.innerHeight * 0.7;
+    // Enough jobs to matter (a third of the screen or more): the list goes to the top; a day with one or two stays put (Dec 18)
+    const tall = el.getBoundingClientRect().height >= window.innerHeight * 0.3;
     el.scrollIntoView({behavior: 'smooth', block: tall ? 'start' : 'nearest'});
   }catch(e){ weirProblem('acalShowDay', e); }
 }

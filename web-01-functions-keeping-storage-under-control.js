@@ -1662,14 +1662,234 @@ function renderInventoryList(){
   }
 }
 
-// Products and Services / Inventory: which one the page is showing
+// ---------- Shopping list (Dec 23) ----------
+// Anything to buy, typed freely. An item picked from (or typed to match) a
+// product or chemical on Products and Services is linked to it (productKey), so
+// it can say what is in inventory. Other items can be saved as a product or a
+// chemical. Purchased slashes the item out; it is taken off the list the next
+// day, or at once with Clear purchased. Saved company-wide under 'shoppingList'.
+function shopSave(list){
+  lsSet('shoppingList', list);
+  shoppingList = list;
+}
+
+function shopLoad(){
+  const saved = lsGet('shoppingList');
+  return Array.isArray(saved) ? saved : shoppingList.slice();
+}
+
+function shopDayOf(ms){
+  const d = new Date(ms);
+  return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+
+// Purchased on an earlier day: taken off
+function shopSweep(){
+  const today = shopDayOf(Date.now());
+  const list = shopLoad();
+  const keep = list.filter(x => x && !(x.done && x.doneAt && shopDayOf(x.doneAt) !== today));
+  if(keep.length !== list.length) shopSave(keep);
+}
+
+// Products and chemicals (not repairs or services) that can be linked
+function shopCatalog(){
+  return productsServices.filter(p => p && p.name && (p.category === 'products' || p.category === 'chemicals'));
+}
+
+function shopFind(name){
+  const n = String(name || '').trim().toLowerCase();
+  if(!n) return null;
+  return shopCatalog().find(p => String(p.name).trim().toLowerCase() === n) || null;
+}
+
+// "On hand" for a product, from the Inventory tab, or null when it is not counted there
+function shopOnHand(productKey){
+  const row = inventory.find(x => x && x.productKey === productKey);
+  if(!row) return null;
+  const on = invNum(row.on);
+  const p = productsServices.find(x => x && x.key === productKey);
+  return {on: on, unit: String((p ? p.unit : row.unit) || '')};
+}
+
+function shopStockText(productKey){
+  const s = productKey ? shopOnHand(productKey) : null;
+  if(!s) return '';
+  if(s.on === null) return 'In inventory: not counted yet';
+  return 'In inventory: ' + s.on + (s.unit ? ' ' + s.unit : '');
+}
+
+function shopSet(key, changes){
+  const list = shopLoad();
+  const at = list.findIndex(x => x && x.key === key);
+  if(at === -1) return;
+  Object.keys(changes).forEach(k => { if(changes[k] === undefined) delete list[at][k]; else list[at][k] = changes[k]; });
+  shopSave(list);
+}
+
+function shopAdd(){
+  const input = document.getElementById('shopItem');
+  const name = input.value.trim();
+  if(!name){ showToast('Type the item first'); input.focus(); return; }
+  const hit = shopPicked || shopFind(name);
+  const item = {
+    key: 'shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
+    name: hit ? hit.name : name,
+    qty: document.getElementById('shopQty').value.trim(),
+    note: document.getElementById('shopNote').value.trim(),
+    done: false
+  };
+  if(hit){ item.productKey = hit.key; item.type = hit.category === 'chemicals' ? 'chemicals' : 'products'; }
+  const list = shopLoad(); list.push(item); shopSave(list);
+  shopPicked = null;
+  ['shopItem', 'shopQty', 'shopNote'].forEach(id => { document.getElementById(id).value = ''; });
+  shopHideSuggest(); shopDrawStock();
+  renderShoppingList();
+  input.focus();
+}
+
+function shopHideSuggest(){
+  const box = document.getElementById('shopSuggest');
+  if(box){ box.style.display = 'none'; box.innerHTML = ''; }
+}
+
+// What is in inventory, shown under the item line for the item typed or picked
+function shopDrawStock(){
+  const el = document.getElementById('shopStock');
+  if(!el) return;
+  const hit = shopPicked || shopFind(document.getElementById('shopItem').value);
+  el.textContent = hit ? shopStockText(hit.key) : '';
+}
+
+function shopDrawSuggest(){
+  const box = document.getElementById('shopSuggest');
+  const term = document.getElementById('shopItem').value.trim().toLowerCase();
+  if(!term){ shopHideSuggest(); return; }
+  const found = shopCatalog().filter(p => String(p.name).toLowerCase().includes(term))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base', numeric: true})).slice(0, 8);
+  if(!found.length){ shopHideSuggest(); return; }
+  box.innerHTML = '';
+  found.forEach(p=>{
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.key = p.key;
+    b.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 12px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer;';
+    const nm = document.createElement('span'); nm.textContent = p.name; nm.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    const tag = document.createElement('span'); tag.className = 'pill';
+    tag.textContent = p.category === 'chemicals' ? 'Chemical' : 'Product';
+    tag.style.cssText = 'flex:0 0 auto;margin-right:0;padding:3px 8px;font-size:11.5px;';
+    b.appendChild(nm); b.appendChild(tag);
+    // mousedown so the choice lands before the box loses focus
+    b.addEventListener('mousedown', e=>{
+      e.preventDefault();
+      shopPicked = p;
+      document.getElementById('shopItem').value = p.name;
+      shopHideSuggest(); shopDrawStock();
+      document.getElementById('shopQty').focus();
+    });
+    box.appendChild(b);
+  });
+  box.style.display = 'block';
+}
+
+// Saved as a product or chemical: one click, onto Products and Services; the price is set there
+function shopSaveAs(entry, category){
+  const exist = shopFind(entry.name);
+  let p = exist;
+  if(!p){
+    p = {key: 'ps_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name: entry.name, price: '', unit: '', extraCharge: false, category: category};
+    psAdd(p);
+    try{ renderProductsServicesList(); }catch(e){ weirProblem('shopSaveAs', e); }
+  }
+  shopSet(entry.key, {productKey: p.key, type: p.category === 'chemicals' ? 'chemicals' : 'products'});
+  renderShoppingList();
+  showToast(exist ? entry.name + ' is already on Products and Services' : entry.name + ' saved as a ' + (category === 'chemicals' ? 'chemical' : 'product'));
+}
+
+function renderShoppingList(){
+  const box = document.getElementById('shopList');
+  if(!box) return;
+  const list = shopLoad().filter(x => x && x.name);
+  box.innerHTML = '';
+  const clearRow = document.getElementById('shopClearRow'), clearBtn = document.getElementById('btnShopClear');
+  const doneCount = list.filter(x => x.done).length;
+  if(clearRow){ clearRow.style.display = doneCount ? '' : 'none'; clearBtn.textContent = 'Clear purchased (' + doneCount + ')'; }
+  if(!list.length){ box.innerHTML = emptyState('Nothing on the list yet. Type an item above and press Add to list.'); return; }
+  // To buy first, purchased after
+  const ordered = list.filter(x => !x.done).concat(list.filter(x => x.done));
+  ordered.forEach(entry=>{
+    const p = entry.productKey ? productsServices.find(x => x && x.key === entry.productKey) : null;
+    const line = document.createElement('div');
+    line.className = 'fountain-row';
+    line.dataset.key = entry.key;
+    line.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+    const text = document.createElement('div');
+    text.style.cssText = 'flex:1 1 200px;min-width:0;';
+    const top = document.createElement('div');
+    top.className = 'shop-name';
+    top.textContent = (p ? p.name : entry.name);
+    top.style.cssText = 'font-size:14px;font-weight:600;word-break:break-word;' + (entry.done ? 'text-decoration:line-through;color:var(--muted);' : '');
+    text.appendChild(top);
+    const bits = [];
+    if(entry.qty) bits.push(entry.qty);
+    if(entry.note) bits.push(entry.note);
+    const stock = entry.done ? '' : (p ? shopStockText(p.key) : '');
+    if(bits.length || stock){
+      const sub = document.createElement('div');
+      sub.className = 'shop-sub';
+      sub.style.cssText = 'font-size:12px;color:var(--muted);margin-top:2px;' + (entry.done ? 'text-decoration:line-through;' : '');
+      sub.textContent = bits.concat(stock ? [stock] : []).join(' · ');
+      text.appendChild(sub);
+    }
+    line.appendChild(text);
+    if(p){
+      const tag = document.createElement('span'); tag.className = 'pill';
+      tag.textContent = p.category === 'chemicals' ? 'Chemical' : 'Product';
+      tag.style.cssText = 'margin-right:0;padding:4px 8px;font-size:11.5px;';
+      line.appendChild(tag);
+    }
+    const mk = (label, cls, fn)=>{
+      const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = label;
+      b.style.cssText = 'width:auto;white-space:nowrap;padding:6px 12px;font-size:13px;';
+      b.addEventListener('click', fn); line.appendChild(b); return b;
+    };
+    if(entry.done){
+      const tag = document.createElement('span'); tag.className = 'pill'; tag.textContent = 'Purchased';
+      tag.style.cssText = 'margin-right:0;padding:4px 8px;font-size:11.5px;';
+      line.appendChild(tag);
+      mk('Undo', 'btn btn-ghost', ()=>{ shopSet(entry.key, {done: false, doneAt: undefined}); renderShoppingList(); });
+    } else {
+      if(!p){
+        mk('Save as product', 'btn btn-ghost', ()=> shopSaveAs(entry, 'products'));
+        mk('Save as chemical', 'btn btn-ghost', ()=> shopSaveAs(entry, 'chemicals'));
+      }
+      mk('Purchased', 'btn btn-primary', ()=>{ shopSet(entry.key, {done: true, doneAt: Date.now()}); renderShoppingList(); });
+      const bin = binButton('Take off the list');
+      bin.dataset.xDrawn = 'bin';
+      bin.addEventListener('click', ()=>{ shopSave(shopLoad().filter(x => x && x.key !== entry.key)); renderShoppingList(); });
+      line.appendChild(bin);
+    }
+    box.appendChild(line);
+  });
+}
+
+// The list changed on another computer or tab
+function shopRefreshFromSync(){
+  shoppingList = lsGet('shoppingList') || [];
+  const card = document.getElementById('shopCard');
+  if(card && card.style.display !== 'none') renderShoppingList();
+}
+
+// Products and Services / Inventory / Shopping list: which one the page is showing
 function setProductsPane(pane){
-  const inv = pane === 'inventory';
-  const ps = document.getElementById('psCard'), card = document.getElementById('invCard');
-  if(ps) ps.style.display = inv ? 'none' : '';
+  const inv = pane === 'inventory', shop = pane === 'shopping';
+  const ps = document.getElementById('psCard'), card = document.getElementById('invCard'), sc = document.getElementById('shopCard');
+  if(ps) ps.style.display = (inv || shop) ? 'none' : '';
   if(card) card.style.display = inv ? '' : 'none';
-  document.querySelectorAll('#piTypeControl .history-type-btn').forEach(b => b.classList.toggle('active', b.dataset.pi === (inv ? 'inventory' : 'products')));
-  if(inv) renderInventoryList(); else renderProductsServicesList();
+  if(sc) sc.style.display = shop ? '' : 'none';
+  const shown = shop ? 'shopping' : inv ? 'inventory' : 'products';
+  document.querySelectorAll('#piTypeControl .history-type-btn').forEach(b => b.classList.toggle('active', b.dataset.pi === shown));
+  if(shop){ shopSweep(); renderShoppingList(); shopDrawStock(); }
+  else if(inv) renderInventoryList(); else renderProductsServicesList();
 }
 
 // Inventory counts changed on another computer or tab: shown now, unless a box

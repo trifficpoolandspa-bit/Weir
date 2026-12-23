@@ -1121,6 +1121,10 @@ function syncApplyRecord(kind, id, data, deleted){
         if(editingId && !document.querySelector('.confirm-overlay') && typeof renderEquipmentTypeList === 'function') renderEquipmentTypeList();
       }catch(e){ weirProblem('syncApplyRecord', e); }
     }
+    // The shopping list from another computer (Dec 23)
+    if(id === 'shoppingList'){
+      try{ shopRefreshFromSync(); }catch(e){ weirProblem('syncApplyRecord', e); }
+    }
     // Inventory counts from another computer (Dec 8)
     if(id === 'inventory'){
       try{ invRefreshFromSync(); }catch(e){ weirProblem('syncApplyRecord', e); }
