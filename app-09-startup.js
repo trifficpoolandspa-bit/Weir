@@ -758,7 +758,9 @@ const SYNC_SETUP_KEYS = ['chemConfig', 'customChemConfig', 'customBodyOrder', 'r
                          // The order of the website's Technicians list
                          'technicianOrder',
                          'reportEmailStyle', 'customerGroups', 'photoDefaults', 'photoEveryone',
-                         'photoDefaultsSeeded'];
+                         'photoDefaultsSeeded',
+                         // How many weeks between salt cell cleanings and filter backwashes (Dec 26)
+                         'cleaningDefaults'];
 const OFFICE_ONLY_SETUP = ['filterGroups', 'drainCalendar', 'workOrders', 'serviceCalls', 'filterCleanEmail', 'filterPrices',
   'drainEmailSoon', 'drainEmailScheduled', 'broadcastTemplates', 'broadcastCategories'];
 const SYNC_COMPANY_DETAIL_KEYS = ['companyName', 'ownerName', 'licenseNumber', 'serviceArea',

@@ -2675,6 +2675,7 @@ function adminVersion_renderHomeList(){
         panel.appendChild(line);
       });
 
+      panel.appendChild(cleaningReminderBox(c));
       const btnRow = document.createElement('div');
       btnRow.className = 'btn-row';
       btnRow.style.marginTop = '16px';
@@ -3027,6 +3028,7 @@ function techVersion_renderHomeList(){
         panel.appendChild(line);
       });
 
+      panel.appendChild(cleaningReminderBox(c));
       const btnRow = document.createElement('div');
       btnRow.className = 'btn-row';
       btnRow.style.marginTop = '16px';

@@ -152,7 +152,7 @@ const SYNCED_RECORD_KEYS = ['technicians', 'settings', 'tasks', 'rescheduledVisi
   'customBodyOrder', 'routeOrders', 'reportEmailStyle', 'companyName', 'ownerName',
   'licenseNumber', 'serviceArea', 'accountEmail', 'accountPhone', 'businessAddress',
   'businessCity', 'businessState', 'businessZip', 'businessWebsite', 'quoteCounter', 'workOrderCounter',
-  'inventory', 'shoppingList'];
+  'inventory', 'shoppingList', 'shoppingStores', 'cleaningDefaults'];
 
 
 
@@ -634,6 +634,8 @@ document.getElementById('settingShowPoolSize').addEventListener('change', (e)=>{
 
 let productsServices = lsGet('productsServices') || [];
 let shoppingList = lsGet('shoppingList') || [];   // Dec 23: what to buy, kept on the server like inventory
+let shoppingStores = lsGet('shoppingStores') || [];   // stores typed in and kept, to pick from
+let shopStoreNew = '';                            // the store chosen for the item about to be added
 let shopPicked = null;                            // the product or chemical chosen from the suggestions
 let inventory = lsGet('inventory') || [];   // Dec 8: what is on hand, kept on the server like the list above
 // Inventory's filters and page (Dec 8); declared this early so nothing that runs sooner can reach them first
@@ -811,6 +813,8 @@ document.querySelectorAll('#invTypeControl .history-type-btn').forEach(btn=>{
 });
 // Shopping list (Dec 23)
 document.getElementById('btnShopAdd').addEventListener('click', shopAdd);
+document.getElementById('shopQtyHost').appendChild(shopStepper(1, null, 'shopQty'));
+document.getElementById('btnShopStore').addEventListener('click', ()=> openShoppingStoreWindow(shopStoreNew, name => { shopStoreNew = name; shopDrawStoreButton(); }));
 document.getElementById('btnShopChoose').addEventListener('click', openShoppingChooseWindow);
 document.getElementById('btnShopClear').addEventListener('click', ()=>{
   shopSave(shopLoad().filter(x => x && !x.done));
@@ -822,7 +826,7 @@ document.getElementById('shopItem').addEventListener('input', ()=>{
   shopDrawSuggest(); shopDrawStock();
 });
 document.getElementById('shopItem').addEventListener('blur', ()=> setTimeout(shopHideSuggest, 150));
-['shopItem', 'shopQty', 'shopNote'].forEach(id => document.getElementById(id).addEventListener('keydown', e=>{
+['shopItem', 'shopNote'].forEach(id => document.getElementById(id).addEventListener('keydown', e=>{
   if(e.key === 'Enter'){ e.preventDefault(); shopAdd(); }
   if(e.key === 'Escape') shopHideSuggest();
 }));
@@ -2768,7 +2772,9 @@ const SYNC_SETUP_KEYS = ['chemConfig', 'customChemConfig', 'customBodyOrder', 'r
                          // What is on hand of the products and chemicals (Dec 8)
                          'inventory',
                          // What to buy (Dec 23)
-                         'shoppingList',
+                         'shoppingList', 'shoppingStores',
+                         // Weeks between salt cell cleanings and backwashes (Dec 26)
+                         'cleaningDefaults',
                          // What goes at the top and bottom of a quote email
                          'quoteEmailStyle',
                          // The last quote / work order numbers used, so numbering carries on from any computer
@@ -6626,6 +6632,10 @@ document.getElementById('btnDeleteProfileCustomer').addEventListener('click', as
 
 
 let customerSearchTerm = '';
+// The customer filter (Dec 26): choices per heading, kept while moving between customers and tabs
+const CUST_FILTER_PROPERTY = [['residential', 'Residential'], ['commercial', 'Commercial'], ['rental', 'Rental'], ['none', 'Unassigned']];
+const CUST_FILTER_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+let customerFilter = {filter: [], chlor: [], day: [], tech: [], property: [], freq: [], group: []};
 let customerPage = 1;
 
 
@@ -6806,6 +6816,8 @@ document.getElementById('btnSave').addEventListener('click', ()=>{
   if(!el) return;
   el.setAttribute('name', 'cs-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
 })();
+document.getElementById('btnCustFilterList').addEventListener('click', openCustomerFilterWindow);
+document.getElementById('btnCustFilterProfile').addEventListener('click', openCustomerFilterWindow);
 document.getElementById('customerSearch').addEventListener('input', (e)=>{
   customerSearchTerm = e.target.value;
   customerPage = 1;

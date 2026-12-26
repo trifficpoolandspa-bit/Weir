@@ -2536,10 +2536,10 @@ function resizeImageFile(file, maxDim, quality){
 function equipmentServiceFor(type, item){
   const base = baseEquipmentType(type);
   if(base === 'Filter' && item && (item.filterTypeChoice === 'Sand' || item.filterTypeChoice === 'DE')){
-    return {field: 'lastBackwashed', visitField: 'filterBackwashed', verb: 'Backwashed', title: 'When was the filter last backwashed?'};
+    return {field: 'lastBackwashed', visitField: 'filterBackwashed', verb: 'Backwashed', lastWords: 'Last backwashed', title: 'When was the filter last backwashed?'};
   }
   if(base === 'Chlorination' && item && item.chlorinationChoice === 'Salt Cell'){
-    return {field: 'saltCellCleanedOn', visitField: 'saltCellCleaned', verb: 'Cleaned', title: 'When was the salt cell last cleaned?'};
+    return {field: 'saltCellCleanedOn', visitField: 'saltCellCleaned', verb: 'Cleaned', lastWords: 'Last cleaned', title: 'When was the salt cell last cleaned?'};
   }
   return null;
 }
@@ -2566,11 +2566,100 @@ function equipmentServiceButton(type, service){
   const it = currentEquipmentItems.find(i => i.type === type);
   const last = equipmentServiceLast(it, service);
   btn.textContent = last
-    ? service.verb + ' ' + new Date(last + 'T12:00:00').toLocaleDateString(undefined, {month: 'short', day: 'numeric'})
-    : service.verb + ': set date';
+    ? service.lastWords + ' ' + new Date(last + 'T12:00:00').toLocaleDateString(undefined, {month: 'short', day: 'numeric'})
+    : service.lastWords + ': set date';
   btn.title = service.title;
   btn.addEventListener('click', (e)=>{ e.stopPropagation(); openEquipmentServiceDate(type, service); });
   return btn;
+}
+
+// The Cleaning frequency / Backwash frequency button under the date button (Dec 26):
+// shows the customer's own number once they have one
+function equipmentFrequencyButton(type, kind){
+  const info = cleaningInfo(kind);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-ghost cleaning-frequency-btn';
+  btn.style.cssText = 'width:100%;flex:0 0 auto;padding:6px 10px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+  const it = currentEquipmentItems.find(i => i.type === type);
+  const own = cleaningCustomWeeks(it);
+  btn.textContent = own ? info.everyWords + ' ' + own + (own === 1 ? ' week' : ' weeks') : info.buttonWords;
+  btn.addEventListener('click', (e)=>{ e.stopPropagation(); openCleaningFrequencyWindow(type, kind); });
+  return btn;
+}
+
+// Customize: this customer's number. All customers: the company's number for every one
+// that has no number of their own. In weeks, 1 or more.
+function openCleaningFrequencyWindow(type, kind){
+  const info = cleaningInfo(kind);
+  const it = ensureEquipmentItem(type);
+  const cust = customers.find(c => c.id === editingId);
+  const who = cust ? displayName(cust.name) : 'This customer';
+  const last = equipmentServiceLast(it, equipmentServiceFor(type, it) || {field: info.doneField, visitField: info.visitField});
+  let mode = 'customize';
+  let own = cleaningCustomWeeks(it) || cleaningDefaultWeeks(kind);
+  let all = cleaningDefaultWeeks(kind);
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div class="confirm-box" style="max-width:400px;width:100%;">'
+    + '<h3 style="font-size:15px;margin:0 0 10px;"></h3>'
+    + '<div class="seg-control" id="cfqSeg" style="margin-bottom:14px;">'
+    + '<button type="button" class="history-type-btn active" data-mode="customize">Customize</button>'
+    + '<button type="button" class="history-type-btn" data-mode="all">All customers</button></div>'
+    + '<div id="cfqBody"></div></div>';
+  overlay.querySelector('h3').textContent = info.buttonWords;
+  document.body.appendChild(overlay);
+  const body = overlay.querySelector('#cfqBody');
+  const shut = ()=> overlay.remove();
+  overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  const note = (t)=>{ const p = document.createElement('p'); p.style.cssText = 'font-size:12.5px;color:var(--muted);margin:8px 0 14px;'; p.textContent = t; return p; };
+  const draw = ()=>{
+    overlay.querySelectorAll('#cfqSeg .history-type-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    body.innerHTML = '';
+    const line = document.createElement('div');
+    line.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:14px;flex-wrap:wrap;';
+    const lead = document.createElement('span'); lead.textContent = mode === 'customize' ? who + ': every' : 'Every';
+    const num = shopStepper(mode === 'customize' ? own : all, n => { if(mode === 'customize') own = n; else all = n; refreshNote(); }, 'cfqWeeks');
+    const tail = document.createElement('span'); tail.textContent = 'weeks';
+    line.appendChild(lead); line.appendChild(num); line.appendChild(tail);
+    body.appendChild(line);
+    const noteBox = document.createElement('div'); body.appendChild(noteBox);
+    const refreshNote = ()=>{
+      noteBox.innerHTML = '';
+      if(mode === 'customize'){
+        let t = last ? info.lastWords + ' ' + cleaningShortDate(last) + ', so next due ' + cleaningShortDate((()=>{ const d = new Date(last + 'T12:00:00'); d.setDate(d.getDate() + own * 7); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); })()) + '. ' : '';
+        noteBox.appendChild(note(t + 'Company default is ' + cleaningDefaultWeeks(kind) + ' weeks.'));
+      } else {
+        noteBox.appendChild(note('Applies to every ' + (kind === 'salt' ? 'salt cell' : 'sand and DE filter') + ' customer, except those with their own customized number.'));
+      }
+    };
+    refreshNote();
+    const row = document.createElement('div'); row.className = 'btn-row';
+    const mk = (label, cls, fn)=>{ const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = label; b.addEventListener('click', fn); row.appendChild(b); return b; };
+    if(mode === 'customize'){
+      mk('Use company default', 'btn btn-ghost', ()=>{
+        delete it.cleanEveryWeeks;
+        persistCurrentEquipmentItems(); shut(); renderEquipmentTypeList();
+      });
+      mk('Save', 'btn btn-primary', ()=>{
+        it.cleanEveryWeeks = Math.max(1, own);
+        persistCurrentEquipmentItems(); shut(); renderEquipmentTypeList();
+        showToast(info.everyWords + ' ' + it.cleanEveryWeeks + ' weeks');
+      });
+    } else {
+      mk('Cancel', 'btn btn-ghost', shut);
+      mk('Save', 'btn btn-primary', ()=>{
+        const saved = Object.assign({}, lsGet('cleaningDefaults') || {});
+        saved[kind] = Math.max(1, all);
+        lsSet('cleaningDefaults', saved);
+        shut(); renderEquipmentTypeList();
+        showToast('All customers: every ' + saved[kind] + ' weeks');
+      });
+    }
+    body.appendChild(row);
+  };
+  overlay.querySelectorAll('#cfqSeg .history-type-btn').forEach(b => b.addEventListener('click', ()=>{ mode = b.dataset.mode; draw(); }));
+  draw();
 }
 
 function openEquipmentServiceDate(type, service){

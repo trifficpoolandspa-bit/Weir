@@ -868,6 +868,83 @@ function baseEquipmentType(type){
   return String(type || '').replace(/\s+\d+$/, '').trim();
 }
 
+// ---------- Cleaning frequency reminders (Dec 26) ----------
+// A salt cell and a sand or DE filter come due again a number of weeks after
+// they were last cleaned or backwashed. The number is the customer's own
+// (item.cleanEveryWeeks) or else the company's (the 'cleaningDefaults' setup
+// record: 12 weeks for salt cells, 4 for backwashing). Nothing is scheduled;
+// it only shows as a reminder.
+function cleaningKindOf(item){
+  if(!item) return null;
+  const base = baseEquipmentType(item.type);
+  if(base === 'Chlorination' && item.chlorinationChoice === 'Salt Cell') return 'salt';
+  if(base === 'Filter' && (item.filterTypeChoice === 'Sand' || item.filterTypeChoice === 'DE')) return 'backwash';
+  return null;
+}
+
+function cleaningInfo(kind){
+  if(kind === 'salt') return {kind: 'salt', buttonWords: 'Cleaning frequency', everyWords: 'Clean every', dueWords: 'Salt cell cleaning',
+    lastWords: 'Last cleaned', doneField: 'saltCellCleanedOn', visitField: 'saltCellCleaned', defaultWeeks: 12};
+  return {kind: 'backwash', buttonWords: 'Backwash frequency', everyWords: 'Backwash every', dueWords: 'Backwash filter',
+    lastWords: 'Last backwashed', doneField: 'lastBackwashed', visitField: 'filterBackwashed', defaultWeeks: 4};
+}
+
+function cleaningDefaultWeeks(kind){
+  const saved = lsGet('cleaningDefaults');
+  const n = saved ? parseInt(saved[kind], 10) : 0;
+  return n >= 1 ? n : cleaningInfo(kind).defaultWeeks;
+}
+
+// This customer's own number, or 0 when they follow the company's
+function cleaningCustomWeeks(item){
+  const n = item ? parseInt(item.cleanEveryWeeks, 10) : 0;
+  return n >= 1 ? n : 0;
+}
+
+function cleaningWeeks(item, kind){
+  return cleaningCustomWeeks(item) || cleaningDefaultWeeks(kind);
+}
+
+function cleaningTodayIso(){
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+// The later of the date set at the office and a visit where a technician ticked it
+function cleaningLastIso(item, kind, readings){
+  const info = cleaningInfo(kind);
+  let best = item && item[info.doneField] ? String(item[info.doneField]).slice(0, 10) : '';
+  (readings || []).forEach(r=>{
+    if(!r || !r[info.visitField]) return;
+    const d = new Date(r.date || r.timestamp || 0);
+    if(isNaN(d)) return;
+    const iso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    if(iso > best) best = iso;
+  });
+  return best;
+}
+
+// {last, weeks, dueIso, due}, or null when it was never recorded (nothing to count from)
+function cleaningDueInfo(item, kind, readings){
+  const last = cleaningLastIso(item, kind, readings);
+  if(!last) return null;
+  const weeks = cleaningWeeks(item, kind);
+  const d = new Date(last + 'T12:00:00');
+  d.setDate(d.getDate() + weeks * 7);
+  const dueIso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return {last: last, weeks: weeks, dueIso: dueIso, due: cleaningTodayIso() >= dueIso};
+}
+
+function cleaningShortDate(iso){
+  return new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString(undefined, {month: 'short', day: 'numeric'});
+}
+
+// "Salt cell cleaning is due. Last cleaned Oct 3, every 12 weeks."
+function cleaningDueSentence(kind, due){
+  const info = cleaningInfo(kind);
+  return info.dueWords + ' is due. ' + info.lastWords + ' ' + cleaningShortDate(due.last) + ', every ' + due.weeks + ' weeks.';
+}
+
 // What an estimate was called before: the saved kind is still 'Quote'; it shows as Estimate
 function kindLabel(t){ return /^quote$/i.test(String(t == null ? '' : t)) ? 'Estimate' : String(t == null ? '' : t); }
 

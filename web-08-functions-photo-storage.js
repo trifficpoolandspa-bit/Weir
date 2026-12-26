@@ -324,9 +324,13 @@ function renderEquipmentTypeList(){
       const slot = document.createElement('div');
       slot.style.cssText = 'flex:0 0 280px;width:280px;display:flex;';
       if(service){
+        // The date button with the frequency button below it (Dec 26)
+        slot.style.cssText = 'flex:0 0 280px;width:280px;display:flex;flex-direction:column;gap:6px;';
         const sb = equipmentServiceButton(type, service);
         sb.style.width = '100%'; sb.style.overflow = 'hidden'; sb.style.textOverflow = 'ellipsis';
         slot.appendChild(sb);
+        const kind = cleaningKindOf(existingItem);
+        if(kind) slot.appendChild(equipmentFrequencyButton(type, kind));
       }
       row.appendChild(slot);
     }
@@ -2525,9 +2529,136 @@ function inlineServices(cust){
 }
 
 function customerListInOrder(){
+  // The customer filter (Dec 26) holds while stepping through Profile, Equipment,
+  // Service Reports and Jobs. The one on screen always stays in the line, so
+  // stepping still works from a customer the filter leaves out.
   return customers
-    .filter(x => x.active !== false)
+    .filter(x => x.active !== false && (customerMatchesFilter(x) || x.id === profileCustomerId))
     .sort((a,b)=> sortKeyName(a.name).localeCompare(sortKeyName(b.name)));
+}
+
+// ---------- Customer filter (Dec 26) ----------
+// Choices inside one heading are "any of"; the headings together are "all of".
+
+function customerFilterSections(){
+  const techs = technicians.filter(t => t && t.id && t.name).slice()
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, {sensitivity: 'base'}));
+  const groups = customerGroups.filter(g => g && g.id && g.name);
+  const freq = Object.keys(FREQ_LABELS).map(k => [k === '' ? 'weekly' : k, FREQ_LABELS[k]]);
+  return [
+    {key: 'filter', title: 'Filter type', options: [['Sand', 'Sand'], ['Cartridge', 'Cartridge'], ['DE', 'DE'], ['Other', 'Other'], ['none', 'No filter listed']]},
+    {key: 'chlor', title: 'Chlorination', options: [['Salt Cell', 'Salt pool'], ['Tabs', 'Tabs'], ['Liquid', 'Liquid'], ['Other', 'Other'], ['none', 'None listed']]},
+    {key: 'day', title: 'Service day', options: CUST_FILTER_WEEK.map(d => [d, d]).concat([['none', 'No day']])},
+    {key: 'tech', title: 'Technician', options: techs.map(t => [t.id, t.name]).concat([['none', 'No technician']])},
+    {key: 'property', title: 'Property', options: CUST_FILTER_PROPERTY},
+    {key: 'freq', title: 'How often', options: freq},
+    {key: 'group', title: 'Group', options: groups.map(g => [g.id, g.name]).concat([['none', 'Not in a group']])}
+  ].filter(s => s.options.length > 1 || s.key !== 'group' && s.key !== 'tech');
+}
+
+// The one value (or several, for days) a customer has under a heading
+function customerFilterValues(c, key){
+  const eq = Array.isArray(c.equipment) ? c.equipment : [];
+  if(key === 'filter'){
+    const it = eq.find(i => baseEquipmentType(i.type) === 'Filter');
+    return [it ? (['Cartridge', 'Sand', 'DE'].indexOf(it.filterTypeChoice) !== -1 ? it.filterTypeChoice : 'Other') : 'none'];
+  }
+  if(key === 'chlor'){
+    const it = eq.find(i => baseEquipmentType(i.type) === 'Chlorination');
+    return [it ? (['Tabs', 'Salt Cell', 'Liquid'].indexOf(it.chlorinationChoice) !== -1 ? it.chlorinationChoice : 'Other') : 'none'];
+  }
+  if(key === 'day'){
+    const days = [c.day].concat(Array.isArray(c.extraDays) ? c.extraDays : []).filter(Boolean);
+    return days.length ? days : ['none'];
+  }
+  if(key === 'tech') return [c.technicianId || 'none'];
+  if(key === 'property') return [c.propertyType || 'none'];
+  if(key === 'freq') return [c.frequency || 'weekly'];
+  if(key === 'group'){ const g = groupFor(c.id); return [g ? g.id : 'none']; }
+  return [];
+}
+
+function customerMatchesFilter(c){
+  return Object.keys(customerFilter).every(key=>{
+    const chosen = customerFilter[key];
+    if(!chosen || !chosen.length) return true;
+    return customerFilterValues(c, key).some(v => chosen.indexOf(v) !== -1);
+  });
+}
+
+function customerFilterCount(){
+  return Object.keys(customerFilter).filter(k => customerFilter[k] && customerFilter[k].length).length;
+}
+
+function customerFilterDrawButtons(){
+  const n = customerFilterCount();
+  document.querySelectorAll('.cust-filter-btn').forEach(b=>{
+    b.textContent = n ? 'Filter (' + n + ')' : 'Filter';
+    b.style.background = n ? '#1F5F4F' : '';
+    b.style.color = n ? '#fff' : '';
+    b.style.borderColor = n ? '#1F5F4F' : '';
+  });
+}
+
+// Something about the filter changed: redraw whatever shows customers
+function customerFilterChanged(){
+  customerPage = 1;
+  customerFilterDrawButtons();
+  renderList();
+  try{ refreshCustomerStepButtons(); }catch(e){ weirProblem('customerFilterChanged', e); }
+}
+
+function openCustomerFilterWindow(){
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div class="confirm-box" style="max-width:560px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;">'
+    + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 4px;"><h3 style="font-size:15px;margin:0;">Filter customers</h3>'
+    + '<span id="cfMatch" style="font-size:12.5px;color:var(--muted);"></span></div>'
+    + '<p style="font-size:11.5px;color:var(--muted);margin:0 0 10px;">Pick any of the choices under a heading, and across headings a customer has to fit all of them. It stays on while you move between customers and tabs.</p>'
+    + '<div id="cfBody" style="flex:1;overflow-y:auto;min-height:0;"></div>'
+    + '<div class="btn-row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">'
+    + '<button type="button" class="btn btn-ghost" id="cfClear">Clear all</button>'
+    + '<button type="button" class="btn btn-primary" id="cfDone">Done</button></div></div>';
+  document.body.appendChild(overlay);
+  const body = overlay.querySelector('#cfBody'), match = overlay.querySelector('#cfMatch');
+  const shut = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+  overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  overlay.querySelector('#cfDone').addEventListener('click', shut);
+  overlay.querySelector('#cfClear').addEventListener('click', ()=>{
+    Object.keys(customerFilter).forEach(k => { customerFilter[k] = []; });
+    draw(); customerFilterChanged();
+  });
+  const draw = ()=>{
+    const total = customers.filter(c => !c.oneTime).length;
+    const shown = customers.filter(c => !c.oneTime && customerMatchesFilter(c)).length;
+    match.textContent = shown + ' of ' + total + (total === 1 ? ' customer' : ' customers');
+    body.innerHTML = '';
+    customerFilterSections().forEach(sec=>{
+      const head = document.createElement('div');
+      head.textContent = sec.title;
+      head.style.cssText = 'font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin:12px 0 6px;';
+      body.appendChild(head);
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;';
+      sec.options.forEach(([val, label])=>{
+        const on = (customerFilter[sec.key] || []).indexOf(val) !== -1;
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = label;
+        b.dataset.key = sec.key; b.dataset.val = val;
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.style.cssText = 'font:inherit;font-size:13px;border-radius:999px;padding:6px 13px;cursor:pointer;border:1px solid ' + (on ? '#1F5F4F' : 'var(--line)') + ';background:' + (on ? '#1F5F4F' : 'var(--card)') + ';color:' + (on ? '#fff' : 'var(--ink)') + ';';
+        b.addEventListener('click', ()=>{
+          const cur = customerFilter[sec.key] || (customerFilter[sec.key] = []);
+          const at = cur.indexOf(val);
+          if(at === -1) cur.push(val); else cur.splice(at, 1);
+          draw(); customerFilterChanged();
+        });
+        row.appendChild(b);
+      });
+      body.appendChild(row);
+    });
+  };
+  draw();
 }
 
 function stepToCustomer(delta){
@@ -3511,13 +3642,13 @@ function renderList(){
   updateStats();
   const term = customerSearchTerm.trim().toLowerCase();
   const filtered = customers
-    .filter(c => !c.oneTime && matchesSearch(c, term))
+    .filter(c => !c.oneTime && matchesSearch(c, term) && customerMatchesFilter(c))
     .slice()
     .sort((a,b)=> sortKeyName(a.name).localeCompare(sortKeyName(b.name)));
 
   const countEl = document.getElementById('listCount');
   if(countEl){
-    if(term){
+    if(term || customerFilterCount()){
       countEl.textContent = filtered.length + ' of ' + customers.filter(c => !c.oneTime).length + (customers.filter(c => !c.oneTime).length === 1 ? ' customer' : ' customers');
     } else {
       countEl.textContent = customers.filter(c => !c.oneTime).length ? customers.filter(c => !c.oneTime).length + (customers.filter(c => !c.oneTime).length === 1 ? ' customer' : ' customers') : '';
@@ -3529,7 +3660,7 @@ function renderList(){
     return;
   }
   if(filtered.length === 0){
-    container.innerHTML = emptyState('No customers match "' + customerSearchTerm.trim() + '".');
+    container.innerHTML = emptyState(term ? 'No customers match "' + customerSearchTerm.trim() + '".' : 'No customers fit the filter.');
     return;
   }
   // Paginate: 10 per page

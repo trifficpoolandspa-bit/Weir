@@ -1726,6 +1726,99 @@ function shopSet(key, changes){
   shopSave(list);
 }
 
+// A quantity ticker: minus, the number, plus. A box typed in is read as a whole number, 1 or more.
+function shopStepper(value, onChange, id){
+  const wrap = document.createElement('span');
+  wrap.className = 'shop-stepper';
+  wrap.style.cssText = 'display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card);flex:0 0 auto;height:38px;';
+  const btn = (txt, label)=>{
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = txt; b.setAttribute('aria-label', label);
+    b.style.cssText = 'width:32px;height:100%;padding:0;border:0;background:none;font:inherit;font-size:18px;line-height:1;color:var(--teal-deep);cursor:pointer;';
+    return b;
+  };
+  const minus = btn('\u2212', 'One fewer'), plus = btn('+', 'One more');
+  const num = document.createElement('input');
+  num.type = 'text'; num.inputMode = 'numeric'; num.autocomplete = 'off';
+  if(id) num.id = id;
+  num.value = String(Math.max(1, parseInt(value, 10) || 1));
+  num.style.cssText = 'width:42px;min-width:0;height:100%;border:0;border-left:1px solid var(--line);border-right:1px solid var(--line);border-radius:0;text-align:center;padding:0;margin:0;background:none;';
+  const read = ()=> Math.max(1, parseInt(num.value, 10) || 1);
+  const set = n =>{ num.value = String(Math.max(1, n)); if(onChange) onChange(read()); };
+  minus.addEventListener('click', ()=> set(read() - 1));
+  plus.addEventListener('click', ()=> set(read() + 1));
+  num.addEventListener('input', ()=>{ if(onChange) onChange(read()); });
+  num.addEventListener('blur', ()=>{ num.value = String(read()); });
+  wrap.appendChild(minus); wrap.appendChild(num); wrap.appendChild(plus);
+  return wrap;
+}
+
+// Stores typed in are kept (company-wide) to pick from next time
+function shopStoresLoad(){
+  const saved = lsGet('shoppingStores');
+  return (Array.isArray(saved) ? saved : shoppingStores).filter(x => typeof x === 'string' && x.trim());
+}
+
+function shopStoresSave(list){
+  lsSet('shoppingStores', list);
+  shoppingStores = list;
+}
+
+// The store window: pick a saved store or type one. "Save this store" keeps it for next time.
+function openShoppingStoreWindow(current, apply){
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div class="confirm-box" style="max-width:420px;width:100%;max-height:86vh;overflow-y:auto;">'
+    + '<h3 style="font-size:15px;margin:0 0 10px;">Store</h3>'
+    + '<div id="shopStSaved" style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;"></div>'
+    + '<div class="field"><label>Type a store</label><input id="shopStName" autocomplete="off" autocapitalize="words" spellcheck="false"></div>'
+    + '<label class="inline-check" style="margin:0 0 4px;"><input type="checkbox" id="shopStKeep" checked> Save this store for next time</label>'
+    + '<div class="btn-row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">'
+    + '<button type="button" class="btn btn-ghost" id="shopStNone">No store</button>'
+    + '<button type="button" class="btn btn-primary" id="shopStDone">Done</button></div></div>';
+  document.body.appendChild(overlay);
+  const $ = id => overlay.querySelector('#' + id);
+  const shut = ()=>{ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+  overlay.addEventListener('click', e=>{ if(e.target === overlay) shut(); });
+  const draw = ()=>{
+    const box = $('shopStSaved'); box.innerHTML = '';
+    const stores = shopStoresLoad().slice().sort((a, b) => a.localeCompare(b, undefined, {sensitivity: 'base'}));
+    if(!stores.length){ box.style.display = 'none'; return; }
+    box.style.display = 'flex';
+    stores.forEach(s=>{
+      const chip = document.createElement('span');
+      chip.className = 'shop-store-chip';
+      chip.style.cssText = 'display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:' + (s === current ? 'var(--teal-pale)' : 'var(--card)') + ';';
+      const pick = document.createElement('button');
+      pick.type = 'button'; pick.textContent = s; pick.dataset.store = s;
+      pick.style.cssText = 'border:0;background:none;font:inherit;font-size:13px;padding:6px 6px 6px 12px;color:var(--ink);cursor:pointer;';
+      pick.addEventListener('click', ()=>{ shut(); apply(s); });
+      const del = document.createElement('button');
+      del.type = 'button'; del.textContent = '\u00d7'; del.setAttribute('aria-label', 'Forget ' + s); del.title = 'Forget this store';
+      del.style.cssText = 'border:0;background:none;font:inherit;font-size:16px;line-height:1;padding:6px 10px 6px 4px;color:var(--muted);cursor:pointer;';
+      del.addEventListener('click', ()=>{ shopStoresSave(shopStoresLoad().filter(x => x !== s)); draw(); });
+      chip.appendChild(pick); chip.appendChild(del); box.appendChild(chip);
+    });
+  };
+  draw();
+  $('shopStName').value = current && shopStoresLoad().indexOf(current) === -1 ? current : '';
+  const done = ()=>{
+    const name = $('shopStName').value.trim();
+    if(!name){ showToast('Type a store, or pick one above'); $('shopStName').focus(); return; }
+    if($('shopStKeep').checked && !shopStoresLoad().some(x => x.toLowerCase() === name.toLowerCase())) shopStoresSave(shopStoresLoad().concat([name]));
+    shut(); apply(name);
+  };
+  $('shopStDone').addEventListener('click', done);
+  $('shopStName').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); done(); } });
+  $('shopStNone').addEventListener('click', ()=>{ shut(); apply(''); });
+  try{ $('shopStName').focus(); }catch(e){}
+}
+
+function shopDrawStoreButton(){
+  const b = document.getElementById('btnShopStore');
+  if(b) b.textContent = shopStoreNew || 'Store';
+}
+
 function shopAdd(){
   const input = document.getElementById('shopItem');
   const name = input.value.trim();
@@ -1734,14 +1827,17 @@ function shopAdd(){
   const item = {
     key: 'shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
     name: hit ? hit.name : name,
-    qty: document.getElementById('shopQty').value.trim(),
+    qty: Math.max(1, parseInt(document.getElementById('shopQty').value, 10) || 1),
+    store: shopStoreNew,
     note: document.getElementById('shopNote').value.trim(),
     done: false
   };
   if(hit){ item.productKey = hit.key; item.type = hit.category === 'chemicals' ? 'chemicals' : 'products'; }
   const list = shopLoad(); list.push(item); shopSave(list);
   shopPicked = null;
-  ['shopItem', 'shopQty', 'shopNote'].forEach(id => { document.getElementById(id).value = ''; });
+  ['shopItem', 'shopNote'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('shopQty').value = '1';
+  shopStoreNew = ''; shopDrawStoreButton();
   shopHideSuggest(); shopDrawStock();
   renderShoppingList();
   input.focus();
@@ -1840,7 +1936,8 @@ function renderShoppingList(){
     }
     text.appendChild(head);
     const bits = [];
-    if(entry.qty) bits.push(entry.qty);
+    // A quantity typed as text before the ticker existed is kept as a note
+    if(entry.qty && typeof entry.qty === 'string' && isNaN(Number(entry.qty))) bits.push(entry.qty);
     if(entry.note) bits.push(entry.note);
     const stock = entry.done ? '' : (p ? shopStockText(p.key) : '');
     if(bits.length || stock){
@@ -1856,6 +1953,10 @@ function renderShoppingList(){
       b.style.cssText = 'width:auto;white-space:nowrap;padding:6px 12px;font-size:13px;';
       b.addEventListener('click', fn); line.appendChild(b); return b;
     };
+    if(!entry.done){
+      line.appendChild(shopStepper(entry.qty, n => shopSet(entry.key, {qty: n})));
+      mk('Store' , 'btn btn-ghost', ()=> openShoppingStoreWindow(entry.store || '', name => { shopSet(entry.key, {store: name}); renderShoppingList(); })).textContent = entry.store || 'Store';
+    }
     if(entry.done){
       const tag = document.createElement('span'); tag.className = 'pill'; tag.textContent = 'Removes tomorrow';
       tag.style.cssText = 'margin-right:0;padding:4px 8px;font-size:11.5px;';
@@ -1921,7 +2022,11 @@ function openShoppingChooseWindow(){
       kind.className = 'pill';
       kind.textContent = p.category === 'chemicals' ? 'Chemical' : 'Product';
       kind.style.cssText = 'margin-right:0;flex:0 0 auto;';
-      lab.appendChild(cb); lab.appendChild(words); lab.appendChild(kind);
+      // How many, at the far right; changing it ticks the row
+      const step = shopStepper(1, ()=>{ if(!cb.checked){ cb.checked = true; update(); } });
+      step.addEventListener('click', e => e.stopPropagation());
+      step.dataset.key = p.key;
+      lab.appendChild(cb); lab.appendChild(words); lab.appendChild(kind); lab.appendChild(step);
       list.appendChild(lab);
     });
   }
@@ -1932,12 +2037,14 @@ function openShoppingChooseWindow(){
   go.addEventListener('click', ()=>{
     const keys = ticked().map(b => b.dataset.key);
     if(!keys.length) return;
+    const howMany = {};
+    list.querySelectorAll('.shop-stepper').forEach(s => { howMany[s.dataset.key] = Math.max(1, parseInt(s.querySelector('input').value, 10) || 1); });
     const all = shopLoad();
     let made = 0;
     choices.filter(p => keys.indexOf(p.key) !== -1).forEach(p=>{
       // Already waiting to be bought: not added twice
       if(all.some(x => x && !x.done && x.productKey === p.key)) return;
-      all.push({key: 'shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7) + made, name: p.name, qty: '', note: '', done: false, productKey: p.key, type: p.category === 'chemicals' ? 'chemicals' : 'products'});
+      all.push({key: 'shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7) + made, name: p.name, qty: howMany[p.key] || 1, note: '', done: false, productKey: p.key, type: p.category === 'chemicals' ? 'chemicals' : 'products'});
       made++;
     });
     shopSave(all);

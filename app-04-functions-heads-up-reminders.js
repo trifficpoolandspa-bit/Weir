@@ -1234,6 +1234,33 @@ function sectionLabel(customer, sectionId){
 }
 
 // Equipment-specific service toggles on the pool's After photos step.
+// The yellow reminder lines under a customer's details on Today's list (Dec 26):
+// salt cell cleaning and filter backwashing, once their frequency has come round.
+// Filled in after the readings load; stays hidden when nothing is due.
+function cleaningReminderBox(c){
+  const box = document.createElement('div');
+  box.className = 'cleaning-reminders';
+  box.style.cssText = 'display:none;margin-top:10px;';
+  (async ()=>{
+    let history = [];
+    try{ history = (await loadReadings(c.id, 'pool')).filter(r => !(r && r.superseded)); }catch(e){ history = []; }
+    const eq = Array.isArray(c.equipment) ? c.equipment : [];
+    ['Chlorination', 'Filter'].forEach(base=>{
+      const item = eq.find(i => baseEquipmentType(i.type) === base);
+      const kind = cleaningKindOf(item);
+      if(!kind) return;
+      const due = cleaningDueInfo(item, kind, history);
+      if(!due || !due.due) return;
+      const line = document.createElement('div');
+      line.style.cssText = 'background:#FFF3CD;color:#6B4A00;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:6px;';
+      line.textContent = cleaningDueSentence(kind, due);
+      box.appendChild(line);
+      box.style.display = 'block';
+    });
+  })();
+  return box;
+}
+
 // Backwash only shows for sand filters; salt cell cleaning only for salt cells.
 async function renderPoolServiceChecks(customer){
   const box = document.getElementById('poolServiceChecks');
@@ -1246,6 +1273,7 @@ async function renderPoolServiceChecks(customer){
   const chlorItem = equipment.find(i => baseEquipmentType(i.type) === 'Chlorination');
 
   const checks = [];
+  const dueNotes = [];   // the buttons that are due (Dec 26)
   if(filterItem && (filterItem.filterTypeChoice === 'Sand' || filterItem.filterTypeChoice === 'DE')){
     checks.push({id:'chkBackwashed', label:'Filter backwashed', field:'filterBackwashed'});
   }
@@ -1286,6 +1314,7 @@ async function renderPoolServiceChecks(customer){
   row.style.cssText = 'display:flex;gap:10px;margin-bottom:4px;flex-wrap:wrap;';
 
   let saltCell = null; const tailCells = [];
+  let refreshDueNote = ()=>{};
   checks.forEach(ch=>{
     const cell = document.createElement('div');
     // Longhand rather than the flex shorthand — equally valid, and it survives
@@ -1305,6 +1334,23 @@ async function renderPoolServiceChecks(customer){
       + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
     lastLine.textContent = lastDoneText(ch.field);
     btn.appendChild(lastLine);
+    // A small Due tag on the button when its cleaning frequency has come round (Dec 26);
+    // pressing the button restarts the timer, so the tag goes while it is pressed
+    let dueTag = null;
+    {
+      const kind = ch.id === 'chkSaltCell' ? 'salt' : 'backwash';
+      const item = kind === 'salt' ? chlorItem : filterItem;
+      const dueInfo = cleaningDueInfo(item, kind, history);
+      if(dueInfo && dueInfo.due){
+        dueTag = document.createElement('span');
+        dueTag.className = 'due-tag';
+        dueTag.textContent = 'Due';
+        dueTag.style.cssText = 'float:right;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;background:#FFF3CD;color:#6B4A00;';
+        btn.insertBefore(dueTag, btn.firstChild);
+        dueNotes.push({tag: dueTag, btn: btn});
+        if(wasOn) dueTag.style.display = 'none';
+      }
+    }
     const off = 'background:#fff;color:var(--teal-deep);border:1.5px solid var(--teal-mid);';
     const on  = 'background:var(--teal-deep);color:#fff;border:1.5px solid var(--teal-deep);';
     const base = 'width:100%;padding:8px 12px;border-radius:10px;font-size:13.5px;font-weight:600;line-height:1.25;'
@@ -1343,6 +1389,7 @@ async function renderPoolServiceChecks(customer){
       }
       btn.dataset.on = nowOn ? 'true' : 'false';
       btn.style.cssText = base + (nowOn ? on : off);
+      if(dueTag){ dueTag.style.display = nowOn ? 'none' : ''; try{ refreshDueNote(); }catch(e){} }
       if(poolServicePressed.customerId !== customer.id){
         poolServicePressed = {customerId: customer.id, on: {}};
       }
@@ -1362,6 +1409,15 @@ async function renderPoolServiceChecks(customer){
     const tail = document.createElement('div');
     tail.style.cssText = 'display:flex;flex-direction:column;gap:8px;width:100%;margin-top:8px;';
     tailCells.forEach(c=>{ c.style.cssText = 'display:flex;flex-direction:column;gap:3px;width:100%;'; tail.appendChild(c); });
+    // One reminder line under the buttons while any is due and not yet pressed (Dec 26)
+    if(dueNotes.length){
+      const note = document.createElement('div');
+      note.className = 'due-note';
+      note.style.cssText = 'background:#FFF3CD;color:#6B4A00;border-radius:8px;padding:8px 10px;font-size:13px;';
+      note.textContent = 'Cleaning is due for this customer. Pressing a button above restarts its timer.';
+      tail.appendChild(note);
+      refreshDueNote = ()=>{ note.style.display = dueNotes.some(d => d.tag.style.display !== 'none') ? '' : 'none'; };
+    }
     poolSaltCellEl = tail;
   }
   try{ drawServiceTasks(); }catch(e){ weirProblem('renderPoolServiceChecks', e); }

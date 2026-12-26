@@ -794,11 +794,15 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
 
     <div class="card" id="profileTabsCard" style="display:none;">
       <h2 id="profileCustomerName" style="margin:0 0 14px;color:var(--ink);font-size:26px;line-height:1.2;"></h2>
-      <div class="seg-control" id="profileTabControl">
+      <!-- The subtabs, with the customer filter at the far right of the same row -->
+      <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:14px;">
+      <div class="seg-control" id="profileTabControl" style="flex:1 1 auto;margin-bottom:0;">
         <button class="history-type-btn active" data-tab="profile" type="button">Profile</button>
         <button class="history-type-btn" data-tab="equipment" type="button">Equipment</button>
         <button class="history-type-btn" data-tab="history" type="button">Service Reports</button>
         <button class="history-type-btn" data-tab="workorders" type="button">Jobs</button>
+      </div>
+      <button type="button" class="btn btn-ghost cust-filter-btn" id="btnCustFilterProfile" style="width:auto;flex:0 0 auto;margin-left:auto;padding:9px 14px;font-size:13.5px;white-space:nowrap;">Filter</button>
       </div>
     </div>
 
@@ -981,6 +985,7 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
       <div class="section-head" style="justify-content:flex-start;">
         <h2>All customers</h2>
         <span class="section-count" id="listCount"></span>
+        <button type="button" class="btn btn-ghost cust-filter-btn" id="btnCustFilterList" style="width:auto;margin-left:auto;padding:7px 14px;font-size:13.5px;white-space:nowrap;">Filter</button>
       </div>
       <div style="position:relative;">
         <input id="customerSearch" autocomplete="off" placeholder="Search by name, address, phone, or email" style="margin-bottom:14px;padding-right:34px;">
@@ -2511,19 +2516,20 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
     </div>
     <!-- Shopping list (Dec 23): anything to buy; items already on Products and Services say what is in inventory -->
     <div class="card" id="shopCard" style="display:none;">
+      <!-- Clear purchased at the very top left; its room is always kept, so nothing moves when it appears -->
+      <div id="shopClearRow" style="height:40px;display:flex;align-items:center;margin-bottom:8px;"><button class="btn btn-ghost" id="btnShopClear" type="button" style="width:auto;visibility:hidden;"></button></div>
       <div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:6px;">
         <div style="position:relative;flex:2 1 220px;min-width:160px;">
           <input id="shopItem" placeholder="Item" autocomplete="off" autocapitalize="sentences" spellcheck="false">
           <div id="shopSuggest" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:4px;max-height:260px;overflow-y:auto;box-shadow:0 6px 18px rgba(11,36,34,.12);"></div>
         </div>
-        <input id="shopQty" placeholder="Qty" autocomplete="off" style="flex:0 0 80px;width:80px;">
-        <input id="shopNote" placeholder="Where / note (optional)" autocomplete="off" style="flex:1 1 180px;min-width:140px;">
+        <span id="shopQtyHost" style="flex:0 0 auto;"></span>
+        <button class="btn btn-ghost" id="btnShopStore" type="button" style="width:auto;flex:0 0 auto;white-space:nowrap;">Store</button>
+        <input id="shopNote" placeholder="Note (optional)" autocomplete="off" style="flex:1 1 160px;min-width:120px;">
         <button class="btn btn-ghost" id="btnShopChoose" type="button" style="width:auto;flex:0 0 auto;white-space:nowrap;">Choose from products</button>
         <button class="btn btn-primary" id="btnShopAdd" type="button" style="width:auto;flex:0 0 auto;white-space:nowrap;">Add to list</button>
       </div>
       <div id="shopStock" style="font-size:12.5px;color:var(--muted);min-height:18px;margin:0 0 6px;"></div>
-      <!-- Clear purchased at the top left; its room is always kept, so nothing moves when it appears -->
-      <div id="shopClearRow" style="height:44px;display:flex;align-items:center;"><button class="btn btn-ghost" id="btnShopClear" type="button" style="width:auto;visibility:hidden;"></button></div>
       <div id="shopList"></div>
     </div>
   </div>
