@@ -942,7 +942,7 @@ function cleaningShortDate(iso){
 // "Salt cell cleaning is due. Last cleaned Oct 3, every 12 weeks."
 function cleaningDueSentence(kind, due){
   const info = cleaningInfo(kind);
-  return info.dueWords + ' is due. ' + info.lastWords + ' ' + cleaningShortDate(due.last) + ', every ' + due.weeks + ' weeks.';
+  return info.dueWords + ' is due.';
 }
 
 // What an estimate was called before: the saved kind is still 'Quote'; it shows as Estimate

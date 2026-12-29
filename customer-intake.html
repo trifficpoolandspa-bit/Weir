@@ -793,16 +793,16 @@ textarea:not([readonly]),[contenteditable="true"],[contenteditable=""]{caret-col
     </div>
 
     <div class="card" id="profileTabsCard" style="display:none;">
-      <h2 id="profileCustomerName" style="margin:0 0 14px;color:var(--ink);font-size:26px;line-height:1.2;"></h2>
-      <!-- The subtabs, with the customer filter at the far right of the same row -->
-      <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:14px;">
-      <div class="seg-control" id="profileTabControl" style="flex:1 1 auto;margin-bottom:0;">
+      <!-- The customer filter at the far right of the name line (Dec 26) -->
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;">
+      <h2 id="profileCustomerName" style="margin:0;color:var(--ink);font-size:26px;line-height:1.2;min-width:0;"></h2>
+      <button type="button" class="btn btn-ghost cust-filter-btn" id="btnCustFilterProfile" style="width:auto;flex:0 0 auto;margin-left:auto;padding:9px 14px;font-size:13.5px;white-space:nowrap;">Filter</button>
+      </div>
+      <div class="seg-control" id="profileTabControl">
         <button class="history-type-btn active" data-tab="profile" type="button">Profile</button>
         <button class="history-type-btn" data-tab="equipment" type="button">Equipment</button>
         <button class="history-type-btn" data-tab="history" type="button">Service Reports</button>
         <button class="history-type-btn" data-tab="workorders" type="button">Jobs</button>
-      </div>
-      <button type="button" class="btn btn-ghost cust-filter-btn" id="btnCustFilterProfile" style="width:auto;flex:0 0 auto;margin-left:auto;padding:9px 14px;font-size:13.5px;white-space:nowrap;">Filter</button>
       </div>
     </div>
 

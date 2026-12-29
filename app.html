@@ -95,6 +95,7 @@ body{
   color:var(--ink);
   font-family:'Inter',system-ui,sans-serif;
   padding-bottom:74px;
+  padding-top:var(--sticky-top,0px);
   -webkit-font-smoothing:antialiased;
 }
 h1,h2,h3{font-family:'Space Grotesk',sans-serif;margin:0;}
@@ -104,9 +105,11 @@ header{
   background:linear-gradient(168deg,#16585C 0%,var(--teal-deep) 55%,#0D3E42 100%);
   color:#fff;
   padding:20px 20px 16px;
-  position:sticky;
-  top:0;
-  z-index:10;
+  /* Fixed, not sticky (Dec 28): the top tabs never move, not even on a bounce
+     at the end of the page; the page is pushed down by the header's height */
+  position:fixed;
+  top:0;left:0;right:0;
+  z-index:30;
   box-shadow:0 1px 0 rgba(255,255,255,0.06) inset, 0 4px 20px rgba(15,46,46,0.18);
 }
 .brand{display:flex;align-items:center;gap:10px;}

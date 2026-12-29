@@ -1409,15 +1409,7 @@ async function renderPoolServiceChecks(customer){
     const tail = document.createElement('div');
     tail.style.cssText = 'display:flex;flex-direction:column;gap:8px;width:100%;margin-top:8px;';
     tailCells.forEach(c=>{ c.style.cssText = 'display:flex;flex-direction:column;gap:3px;width:100%;'; tail.appendChild(c); });
-    // One reminder line under the buttons while any is due and not yet pressed (Dec 26)
-    if(dueNotes.length){
-      const note = document.createElement('div');
-      note.className = 'due-note';
-      note.style.cssText = 'background:#FFF3CD;color:#6B4A00;border-radius:8px;padding:8px 10px;font-size:13px;';
-      note.textContent = 'Cleaning is due for this customer. Pressing a button above restarts its timer.';
-      tail.appendChild(note);
-      refreshDueNote = ()=>{ note.style.display = dueNotes.some(d => d.tag.style.display !== 'none') ? '' : 'none'; };
-    }
+    // Only the small Due tag on the button says it is due; no line under the buttons (Dec 28)
     poolSaltCellEl = tail;
   }
   try{ drawServiceTasks(); }catch(e){ weirProblem('renderPoolServiceChecks', e); }
