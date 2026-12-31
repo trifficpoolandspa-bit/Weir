@@ -1252,7 +1252,7 @@ function cleaningReminderBox(c){
       const due = cleaningDueInfo(item, kind, history);
       if(!due || !due.due) return;
       const line = document.createElement('div');
-      line.style.cssText = 'background:#FFF3CD;color:#6B4A00;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:6px;';
+      line.style.cssText = 'background:#FDECEC;color:#B42318;border:1.5px solid #D92D20;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600;margin-bottom:6px;';   // red when due (Dec 31)
       line.textContent = cleaningDueSentence(kind, due);
       box.appendChild(line);
       box.style.display = 'block';
@@ -1345,7 +1345,7 @@ async function renderPoolServiceChecks(customer){
         dueTag = document.createElement('span');
         dueTag.className = 'due-tag';
         dueTag.textContent = 'Due';
-        dueTag.style.cssText = 'float:right;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;background:#FFF3CD;color:#6B4A00;';
+        dueTag.style.cssText = 'float:right;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;background:#FDECEC;color:#B42318;';
         btn.insertBefore(dueTag, btn.firstChild);
         dueNotes.push({tag: dueTag, btn: btn});
         if(wasOn) dueTag.style.display = 'none';
@@ -1356,7 +1356,9 @@ async function renderPoolServiceChecks(customer){
     const base = 'width:100%;padding:8px 12px;border-radius:10px;font-size:13.5px;font-weight:600;line-height:1.25;'
       + "font-family:'Inter',sans-serif;cursor:pointer;"
       + 'transition:background-color .15s ease,color .15s ease;';
-    btn.style.cssText = base + (wasOn ? on : off);
+    // A due button has a thick red border until it is pressed (Dec 31); padding trimmed so it stays the same size
+    const offNow = dueTag ? 'background:#fff;color:var(--teal-deep);border:2.5px solid #D92D20;padding:7px 11px;' : off;
+    btn.style.cssText = base + (wasOn ? on : offNow);
     // The cell's photo, when one is required (Oct 22): the button turns on
     // only once it's taken, and off again takes the photo away
     const needsShot = ch.id === 'chkSaltCell' && saltCellPhotoRequired();
@@ -1388,7 +1390,7 @@ async function renderPoolServiceChecks(customer){
         lastLine.textContent = lastDoneText(ch.field);
       }
       btn.dataset.on = nowOn ? 'true' : 'false';
-      btn.style.cssText = base + (nowOn ? on : off);
+      btn.style.cssText = base + (nowOn ? on : offNow);
       if(dueTag){ dueTag.style.display = nowOn ? 'none' : ''; try{ refreshDueNote(); }catch(e){} }
       if(poolServicePressed.customerId !== customer.id){
         poolServicePressed = {customerId: customer.id, on: {}};

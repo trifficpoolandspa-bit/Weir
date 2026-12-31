@@ -3576,6 +3576,13 @@ window.addEventListener('popstate', async ()=>{
     return;
   }
 
+  // The camera or video recorder open (Dec 31): Back is Cancel, and goes back to the
+  // page it was opened from. It used to step the report back behind the camera.
+  {
+    const camCancel = document.getElementById('camCancel') || document.getElementById('clipCancel');
+    if(camCancel && camCancel.isConnected){ camCancel.click(); return; }
+  }
+
   // Picking several customers on Today: Back puts the list back to normal (Nov 6)
   if(typeof window.mselBack === 'function' && window.mselBack()) return;
 
@@ -5401,6 +5408,7 @@ const VJ_MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stro
 
 // The calendar voice's change/delete lookup (Dec 13)
 var VJ_SILENCE_MS = 2000;
+var VJ_FIRST_VOICE_MS = 3000;   // how long the microphone waits for a voice to start (Dec 30)
 var acalReg = null, acalAutoYes = false, acalPicked = {}, acalPickedIso = '';
 var VJ_MOVE_RE = /\b(change|changing|move|moving|reschedule|re-?schedule|rebook|re-?book|shift|push|pushing|pushed|bump|bumping|postpone|delay|put off|pull up|pull forward|pulled up|switch|swap|update|adjust|edit|modify|reset|relocate|transfer)\b/;
 var VJ_DEL_RE = /\b(delete|deleting|remove|removing|cancel|canceling|cancelling|take off|take (?:[a-z]+ ){0,5}?off|scratch|erase|get rid of|scrap|nix|call off|do away with|wipe)\b/;

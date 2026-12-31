@@ -563,15 +563,37 @@ function vjListenOnce(cb, onStop){
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const rec = new Rec();
   speechUseDevice(rec);
-  // Keep listening until 2 seconds of silence (the browser alone would stop after about 1-2)
+  // Only the timer ends listening (Dec 31): 3 seconds for a voice to start, then 2 seconds of silence
+  // after the last words heard. Phones end the session by themselves after each phrase, and sometimes
+  // refuse to restart at once; that used to hand over half a sentence ("create a task"). Now each end
+  // restarts it, retrying a moment later if the phone refuses, until the timer says it is finished.
   rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
-  let got = '', prev = '', quiet = null, done = false, restarts = 0, failed = false, triedDevice = !!rec.processLocally;
-  const bump = ()=>{ clearTimeout(quiet); quiet = setTimeout(()=>{ done = true; try{ rec.stop(); }catch(e){} }, VJ_SILENCE_MS); };
-  rec.onstart = bump;
+  let got = '', prev = '', done = false, failed = false, triedDevice = !!rec.processLocally, heard = false, finished = false, restarts = 0;
+  let last = Date.now();
+  const tick = setInterval(()=>{
+    if(s.token !== mine){ clearInterval(tick); return; }
+    if(done) return;
+    if(Date.now() - last >= (heard ? VJ_SILENCE_MS : VJ_FIRST_VOICE_MS)){ done = true; try{ rec.stop(); }catch(e){ finish(); } setTimeout(finish, 1500); }
+  }, 100);
+  const finish = ()=>{
+    if(finished || s.token !== mine) return;
+    finished = true; clearInterval(tick); s.rec = null;
+    const text = got.trim();
+    if(text) cb(text); else { if(!failed) showToast('Didn’t hear anything'); if(onStop) onStop(); }
+  };
+  const restart = ()=>{
+    if(done || s.token !== mine) return;
+    if(++restarts > 200){ done = true; finish(); return; }
+    try{ rec.start(); }catch(e){ setTimeout(restart, 150); }
+  };
   rec.onresult = e=>{
-    bump();
-    let t = '';
-    for(let i = 0; i < e.results.length; i++){ if(e.results[i].isFinal) t += ' ' + String(e.results[i][0].transcript || ''); }
+    let t = '', any = false;
+    for(let i = 0; i < e.results.length; i++){
+      const w = String(e.results[i][0].transcript || '');
+      if(w.trim()) any = true;
+      if(e.results[i].isFinal) t += ' ' + w;
+    }
+    if(any){ heard = true; last = Date.now(); }
     got = prev + t;
   };
   rec.onerror = e=>{
@@ -585,13 +607,9 @@ function vjListenOnce(cb, onStop){
     else if(err === 'language-not-supported'){ done = true; failed = true; showToast('Offline voice isn’t downloaded on this phone yet. Open Weir with a signal once and tap the microphone'); try{ speechPrepareDevice(); }catch(x){} }
   };
   rec.onend = ()=>{
-    if(s.token !== mine){ clearTimeout(quiet); return; }
-    // The browser can end a session on its own before the 5 seconds are up: carry on
-    if(!done && restarts < 6){ restarts++; const keep = got; try{ rec.start(); prev = keep; return; }catch(e){} }
-    clearTimeout(quiet);
-    s.rec = null;
-    const text = got.trim();
-    if(text) cb(text); else { if(!failed) showToast('Didn’t hear anything'); if(onStop) onStop(); }
+    if(s.token !== mine){ clearInterval(tick); return; }
+    if(!done){ prev = got; setTimeout(restart, 0); return; }
+    finish();
   };
   s.rec = rec;
   try{ speechPrepareDevice(); }catch(e){}

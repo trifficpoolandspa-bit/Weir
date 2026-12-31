@@ -2422,10 +2422,23 @@ function acalShowDay(){
     if(!el) return;
     const on = acalOnDays()[acalSel];
     if(!on || !Object.keys(on).some(k => Array.isArray(on[k]) && on[k].length)) return;
-    el.style.scrollMarginTop = '8px';
-    // Enough jobs to matter (a third of the screen or more): the list goes to the top; a day with one or two stays put (Dec 18)
-    const tall = el.getBoundingClientRect().height >= window.innerHeight * 0.3;
-    el.scrollIntoView({behavior: 'smooth', block: tall ? 'start' : 'nearest'});
+    // Scrolled by hand (Dec 30): the browser's own scrolling counted a list as "in view" while it sat
+    // behind the voice bar and the bottom tabs. Now the whole list comes up above them, or, when it is
+    // too tall for that, its top goes to the top of the screen.
+    let topLimit = 0, bottomLimit = window.innerHeight;
+    const hdr = document.querySelector('header');
+    if(hdr && getComputedStyle(hdr).display !== 'none' && getComputedStyle(hdr).position === 'fixed') topLimit = hdr.getBoundingClientRect().bottom;
+    document.querySelectorAll('.bottombar, #voiceBar').forEach(b=>{
+      const cs = getComputedStyle(b);
+      if(cs.display === 'none' || cs.visibility === 'hidden') return;
+      const r = b.getBoundingClientRect();
+      if(r.height > 0 && r.top < bottomLimit) bottomLimit = r.top;
+    });
+    const r = el.getBoundingClientRect(), gap = 8;
+    let by = 0;
+    if(r.top < topLimit + gap) by = r.top - (topLimit + gap);
+    else if(r.bottom > bottomLimit - gap) by = Math.min(r.bottom - (bottomLimit - gap), r.top - (topLimit + gap));
+    if(by) window.scrollBy({top: by, behavior: 'smooth'});
   }catch(e){ weirProblem('acalShowDay', e); }
 }
 
